@@ -410,10 +410,10 @@ export function paperSettingsView(
     if (heading) heading.textContent = title;
     readingChoices.setAttribute("aria-label", title);
     initialHint.textContent = repeats
-      ? "适用于新聊天及首次回复失败的聊天。当前接口每次提问都会重新发送所选素材。"
+      ? "修改仅影响尚未发送问题的新聊天。当前接口每次提问都会重新发送该聊天原先选定的素材。"
       : pending
-        ? "适用于新聊天及首次回复失败的聊天。能续接会话时首次发送，否则每次提问都会发送。"
-        : "适用于新聊天及首次回复失败的聊天；后续提问沿用已提供的素材。";
+        ? "修改仅影响尚未发送问题的新聊天。能续接会话时首次发送，否则每次提问都会发送该聊天原先选定的素材。"
+        : "修改仅影响尚未发送问题的新聊天；已有聊天沿用原先提供的素材。";
     initialStatus.hidden = !initialStatus.textContent;
   };
   budget.addEventListener("change", paintReading);

@@ -660,7 +660,7 @@ describe("native paper-chat behavior", () => {
     expect(changed).toHaveBeenCalledOnce();
     await f.manager.shutdown();
   });
-  it("allows new initial material after a failed first answer, then freezes it after success", async () => {
+  it("keeps initial material after a failed first answer and uses new settings only for a new chat", async () => {
     const settings = defaultPaperSettings("test-chat"),
       failure = { value: true };
     const f = fixture(
@@ -686,11 +686,15 @@ describe("native paper-chat behavior", () => {
       expect(chat.status).toBe("idle");
     });
     expect(chat.status).toBe("idle");
-    expect(f.requests[1]?.paperOptions?.initialPages).toBe(0);
+    expect(f.requests[1]?.paperOptions?.initialPages).toBe(-1);
     settings.initialPages = 4;
     chat.draft = "Follow up";
     await f.manager.sendCurrent();
-    expect(f.requests[2]?.paperOptions?.initialPages).toBe(0);
+    expect(f.requests[2]?.paperOptions?.initialPages).toBe(-1);
+    const newChat = await f.store.create(record);
+    newChat.draft = "New chat";
+    await f.manager.sendCurrent();
+    expect(f.requests[3]?.paperOptions?.initialPages).toBe(4);
     await f.manager.shutdown();
   });
   it("stops oversized history before sending without deleting saved messages", async () => {

@@ -545,11 +545,7 @@ export function createPaperChats(deps: {
         retry && question
           ? { ...chat, messages: chat.messages.slice(0, chat.messages.lastIndexOf(question) + 1) }
           : chat;
-      if (
-        globalSettings &&
-        (chat.initialPages === undefined ||
-          !chat.messages.some((m) => m.role === "assistant" && m.complete !== false))
-      ) {
+      if (globalSettings && chat.initialPages === undefined) {
         chat.initialPages =
           globalSettings.initialPages ?? (globalSettings.reading === "full" ? -1 : 0);
         await save(record);
