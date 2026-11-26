@@ -96,6 +96,7 @@ export function createPaperNoteActions(deps: {
   accepts: (editor: PaperNoteEditor, paper: PaperIdentity) => boolean;
   copy: (text: string) => void | Promise<void>;
   openNotes: () => void;
+  openNote: (id: number) => Promise<void>;
   openSource?: (source: NoteSource) => Promise<void>;
   pdfAnnotation?: (paper: PaperIdentity, quote: PaperQuote) => NotePDFAnnotation | undefined;
   pdfLink: (paper: PaperIdentity, quote: PaperQuote) => string | undefined;
@@ -325,7 +326,21 @@ export function createPaperNoteActions(deps: {
       return true;
     }
     const inserted = target.document;
+    const noteID = target.editor._item?.id;
     show("已插入笔记", [
+      ...(noteID
+        ? [
+            {
+              label: "查看笔记",
+              action: "open-inserted-note",
+              run: () => {
+                void deps.openNote(noteID).catch((error: unknown) => {
+                  show(`无法打开笔记：${String(error)}`);
+                });
+              }
+            }
+          ]
+        : []),
       {
         label: "撤销",
         action: "undo-note-insert",

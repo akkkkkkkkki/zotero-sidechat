@@ -3,6 +3,7 @@ import { captureQuotePosition } from "./paper-chat-quote-position.js";
 type AnswerExcerpt = {
   messageId: string;
   text: string;
+  noteText: string;
   sourceRange: NonNullable<PaperQuote["sourceRange"]>;
 };
 /** A captured excerpt survives focus moving from the answer to its action button. */
@@ -29,7 +30,7 @@ export function createAnswerSelection(
   const additional = (
     label: string,
     action: string,
-    callback: (quote: { messageId: string; text: string }) => void
+    callback: (quote: AnswerExcerpt) => void
   ): void => {
     const node = doc.createElementNS("http://www.w3.org/1999/xhtml", "button") as HTMLButtonElement;
     node.type = "button";
@@ -49,7 +50,7 @@ export function createAnswerSelection(
   };
   if (extra.note)
     additional("插入到笔记光标处", "note-answer", (quote) =>
-      extra.note?.(quote.messageId, quote.text)
+      extra.note?.(quote.messageId, quote.noteText)
     );
   if (extra.copy) additional("复制", "copy-answer-selection", (quote) => extra.copy?.(quote.text));
   root.append(menu);
@@ -94,7 +95,18 @@ export function createAnswerSelection(
     ))
       block.append(doc.createTextNode("\n"));
     const text = (formula?.dataset.latex ?? fragment.textContent).trim();
-    return text ? { messageId, text, sourceRange: captureQuotePosition(body, range) } : null;
+    // Remove only generated citation controls from note excerpts, not prose page numbers.
+    for (const citation of Array.from(fragment.querySelectorAll(".zotero-ai-paper-page-citation")))
+      citation.remove();
+    const insideCitation = (
+      range.commonAncestorContainer.nodeType === 1
+        ? (range.commonAncestorContainer as Element)
+        : range.commonAncestorContainer.parentElement
+    )?.closest(".zotero-ai-paper-page-citation");
+    const noteText = insideCitation ? "" : (formula?.dataset.latex ?? fragment.textContent).trim();
+    return text
+      ? { messageId, text, noteText, sourceRange: captureQuotePosition(body, range) }
+      : null;
   };
   const show = (): void => {
     if (!add) return;
@@ -125,6 +137,8 @@ export function createAnswerSelection(
     captured = quote;
     menu.hidden = false;
     for (const item of buttons) item.hidden = false;
+    const noteButton = menu.querySelector<HTMLButtonElement>('[data-action="note-answer"]');
+    if (noteButton) noteButton.disabled = !quote.noteText;
     menu.style.maxWidth = `${String(right - left)}px`;
     const width = menu.getBoundingClientRect().width;
     const height = menu.getBoundingClientRect().height;
@@ -174,6 +188,9 @@ export function createAnswerSelection(
     )
       copySelection(event);
   };
+  const onPointerUp = (event: Event): void => {
+    if (messages.contains(event.target as Node)) show();
+  };
   button.addEventListener("click", () => {
     const quote = captured;
     hide();
@@ -183,10 +200,11 @@ export function createAnswerSelection(
   });
   doc.addEventListener("selectionchange", show);
   doc.addEventListener("pointerdown", onPointerDown);
+  doc.addEventListener("pointerup", onPointerUp);
   doc.addEventListener("keydown", onKey, true);
   doc.addEventListener("copy", copySelection, true);
-  doc.addEventListener("scroll", hide, true);
-  win?.addEventListener("resize", hide);
+  doc.addEventListener("scroll", show, true);
+  win?.addEventListener("resize", show);
   return {
     hide,
     dispose() {
@@ -194,12 +212,13 @@ export function createAnswerSelection(
       menu.remove();
       doc.removeEventListener("selectionchange", show);
       doc.removeEventListener("pointerdown", onPointerDown);
+      doc.removeEventListener("pointerup", onPointerUp);
       doc.removeEventListener("keydown", onKey, true);
       doc.removeEventListener("copy", copySelection, true);
       if (originalTabIndex === null) messages.removeAttribute("tabindex");
       else messages.setAttribute("tabindex", originalTabIndex);
-      doc.removeEventListener("scroll", hide, true);
-      win?.removeEventListener("resize", hide);
+      doc.removeEventListener("scroll", show, true);
+      win?.removeEventListener("resize", show);
     }
   };
 }

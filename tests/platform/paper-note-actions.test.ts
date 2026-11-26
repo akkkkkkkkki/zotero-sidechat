@@ -49,6 +49,7 @@ function fixture(focused = true) {
   };
   let editors = [editor];
   const copy = vi.fn(),
+    openNote = vi.fn<(id: number) => Promise<void>>().mockResolvedValue(undefined),
     openNotes = vi.fn();
   const actions = createPaperNoteActions({
     window: () => window,
@@ -57,6 +58,7 @@ function fixture(focused = true) {
     accepts: (e, p) => e._item?.libraryID === p.libraryID,
     copy,
     openNotes,
+    openNote,
     pdfLink: () => "zotero://open-pdf/library/items/PDF00001?page=2"
   });
   disposers.push(() => {
@@ -71,6 +73,7 @@ function fixture(focused = true) {
     editor,
     copy,
     openNotes,
+    openNote,
     undo,
     addEditor: (other: PaperNoteEditor) => {
       editors.push(other);
@@ -97,6 +100,25 @@ function fixture(focused = true) {
   };
 }
 describe("native note selection actions", () => {
+  it("opens the inserted note even after the current paper and editor change", async () => {
+    const f = fixture();
+    f.actions.add({ paper: f.paper, text: "excerpt" });
+    f.switchPaper();
+    f.editor._item = { id: 99, libraryID: 1 };
+    document.querySelector<HTMLButtonElement>('[data-action="open-inserted-note"]')?.click();
+    expect(f.openNote).toHaveBeenCalledExactlyOnceWith(2);
+    expect(f.core.insertHTML).toHaveBeenCalledOnce();
+    await Promise.resolve();
+  });
+  it("reports note navigation failures without inserting the excerpt again", async () => {
+    const f = fixture();
+    f.openNote.mockRejectedValueOnce(new Error("Note unavailable"));
+    f.actions.add({ paper: f.paper, text: "excerpt" });
+    document.querySelector<HTMLButtonElement>('[data-action="open-inserted-note"]')?.click();
+    await Promise.resolve();
+    expect(document.querySelector(".zotero-ai-note-notice")?.textContent).toContain("无法打开笔记");
+    expect(f.core.insertHTML).toHaveBeenCalledOnce();
+  });
   it("escapes content and keeps PDF source understated without inventing answer provenance", () => {
     expect(noteSnippetHTML("<script>x</script>\nline\n\nsecond")).toBe(
       "<p>&lt;script&gt;x&lt;/script&gt;<br>line</p><p>second</p>"

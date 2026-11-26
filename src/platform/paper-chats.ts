@@ -58,7 +58,7 @@ export type PaperChatHost = {
   getMainWindow(): Window & typeof globalThis & { Zotero_Tabs?: { selectedID: string } };
   DataDirectory?: { dir: string };
   Utilities?: { Internal?: { copyTextToClipboard(text: string): void } };
-  Notes?: { _editorInstances: PaperNoteEditor[] };
+  Notes?: { _editorInstances: PaperNoteEditor[]; open?(id: number): Promise<unknown> };
   URI?: {
     getLibraryPath(libraryID: number): string;
     getItemURI?(item: PaperItem): string;
@@ -266,6 +266,10 @@ export function createPaperChats(deps: {
         '#zotero-context-pane-sidenav [data-pane="context-notes"]'
       );
       button?.dispatchEvent(new win.MouseEvent("click", { button: 0, detail: 1, bubbles: true }));
+    },
+    openNote: async (id) => {
+      if (!z.Notes?.open) throw new Error("当前 Zotero 无法打开笔记。");
+      await z.Notes.open(id);
     },
     openSource: async (source) => {
       const position = readPDFPosition(source.position);

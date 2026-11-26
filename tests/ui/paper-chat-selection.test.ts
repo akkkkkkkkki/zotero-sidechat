@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAnswerSelection } from "../../src/ui/paper-chat-selection.js";
 import { renderPaperMarkdown } from "../../src/ui/paper-chat-math.js";
+import { linkPaperPages } from "../../src/ui/paper-page-citations.js";
 
 const disposers: (() => void)[] = [];
 afterEach(() => {
@@ -187,13 +188,34 @@ describe("answer selection action", () => {
     f.button.click();
     expect(f.add).not.toHaveBeenCalled();
   });
-  it("invalidates captured excerpts on scroll, rerender, selection clear and disposal", () => {
+  it("removes generated page citations only when inserting a note", () => {
     const f = fixture();
-    const body = f.message("a1");
+    const body = f.message("a1", "assistant", "正文第 4 页 [p.4][p.5] 公式 \\(x_i\\)。");
+    linkPaperPages(body, vi.fn());
+    f.select(body);
+    f.root.querySelector<HTMLButtonElement>('[data-action="note-answer"]')?.click();
+    expect(f.note).toHaveBeenCalledWith("a1", "正文第 4 页  公式 \\(x_i\\)。");
+    expect(body.querySelectorAll(".zotero-ai-paper-page-citation")).toHaveLength(2);
+    f.select(body);
+    f.button.click();
+    expect(f.add.mock.calls[0]?.[1]).toContain("第 5 页");
+  });
+  it("keeps the selection toolbar available after scrolling and restores it on pointer release", () => {
+    const f = fixture();
+    const body = f.message("a1", "assistant", "文字 \\(p \\times f\\) 继续文字。");
     f.select(body);
     f.messages.dispatchEvent(new Event("scroll"));
+    expect(f.button.hidden).toBe(false);
     f.button.click();
-    expect(f.add).not.toHaveBeenCalled();
+    expect(f.add).toHaveBeenCalledOnce();
+    f.select(body);
+    f.helper.hide();
+    body.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    expect(f.button.hidden).toBe(false);
+  });
+  it("invalidates captured excerpts on rerender, selection clear and disposal", () => {
+    const f = fixture();
+    const body = f.message("a1");
     f.select(body);
     f.helper.hide();
     f.button.click();
