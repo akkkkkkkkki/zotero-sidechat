@@ -1,0 +1,54 @@
+{
+  "name": "zotero-sidechat",
+  "version": "0.5.0",
+  "private": true,
+  "description": "SideChat for Zotero: chat beside your papers, follow quotations, and keep reading notes.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/stage-math-assets.mjs && esbuild src/bootstrap.ts --bundle --format=iife --global-name=ZoteroAiExplain --platform=browser --target=firefox115 --outfile=addon/content/zotero-ai-explain.js && tsc --noEmit",
+    "format": "prettier --check .",
+    "format:write": "prettier --write .",
+    "lint": "eslint . --max-warnings=0",
+    "package": "node scripts/package-xpi.mjs",
+    "package:list": "node scripts/list-xpi-contents.mjs zotero-sidechat.xpi",
+    "proxy:llm": "node scripts/llm-proxy/server.mjs",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:coverage:check": "npm run test:coverage && node scripts/precommit-coverage.mjs",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "test:e2e:local": "vitest run --config vitest.e2e-local.config.ts",
+    "test:e2e:harness": "node scripts/zotero-e2e/spawn.mjs",
+    "test:e2e:smoke": "node scripts/zotero-e2e/marionette-smoke.mjs",
+    "test:e2e:cleanup": "node scripts/zotero-e2e/cleanup.mjs",
+    "test:e2e:dump-tokens": "node scripts/zotero-e2e/dump-tokens.mjs",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run lint && npm run format && npm run test",
+    "repo:configure": "node scripts/repository-config.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.26.0",
+    "@types/node": "^22.15.17",
+    "@vitest/coverage-v8": "^5.0.5",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.26.0",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.32.0",
+    "vitest": "^5.0.5"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "dependencies": {
+    "katex": "0.19.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/akkkkkkkkki/zotero-sidechat.git"
+  },
+  "homepage": "https://github.com/akkkkkkkkki/zotero-sidechat",
+  "bugs": {
+    "url": "https://github.com/akkkkkkkkki/zotero-sidechat/issues"
+  }
+}

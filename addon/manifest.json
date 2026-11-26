@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "SideChat for Zotero",
+  "version": "0.5.0",
+  "description": "Persistent paper chats, PDF quotations, reading notes and selection translation.",
+  "applications": {
+    "zotero": {
+      "id": "zotero-ai-explain@vishnutskumar.github.io",
+      "strict_min_version": "8.0",
+      "strict_max_version": "10.99.99",
+      "update_url": "https://github.com/akkkkkkkkki/zotero-sidechat/releases/latest/download/updates.json"
+    }
+  }
+}
