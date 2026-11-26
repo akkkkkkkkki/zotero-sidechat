@@ -49,11 +49,13 @@ function fixture(focused = true) {
   };
   let editors = [editor];
   const copy = vi.fn(),
+    currentEditor = vi.fn<() => PaperNoteEditor | null>().mockReturnValue(null),
     openNote = vi.fn<(id: number) => Promise<void>>().mockResolvedValue(undefined),
     openNotes = vi.fn();
   const actions = createPaperNoteActions({
     window: () => window,
     editors: () => editors,
+    currentEditor,
     currentPaper: () => current,
     accepts: (e, p) => e._item?.libraryID === p.libraryID,
     copy,
@@ -71,6 +73,7 @@ function fixture(focused = true) {
     paper,
     core,
     editor,
+    currentEditor,
     copy,
     openNotes,
     openNote,
@@ -184,6 +187,41 @@ describe("native note selection actions", () => {
     document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
     expect(f.core.insertHTML).toHaveBeenCalledExactlyOnceWith(10, "<p>pending</p>");
     expect(f.saved).toHaveBeenCalledOnce();
+  });
+  it("keeps the pending source when another paper becomes current before selecting the note caret", () => {
+    const f = fixture(false);
+    f.actions.add({ paper: f.paper, text: "pending from first paper" });
+    f.switchPaper();
+    f.locate(5);
+    document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
+    expect(f.core.insertHTML).toHaveBeenCalledExactlyOnceWith(5, "<p>pending from first paper</p>");
+  });
+  it("reads the active note caret on click even when focus tracking missed it", () => {
+    const f = fixture(false);
+    const body = document.createElement("div");
+    body.textContent = "editable note";
+    document.body.append(body);
+    f.core.view.dom = body;
+    f.actions.add({ paper: f.paper, text: "pending" });
+    f.currentEditor.mockReturnValue(f.editor);
+    f.core.view.state.selection.to = 6;
+    const range = document.createRange();
+    const text = body.firstChild;
+    if (!text) throw new Error("Missing note text");
+    range.setStart(text, 5);
+    range.collapse(true);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
+    expect(f.core.insertHTML).toHaveBeenCalledExactlyOnceWith(6, "<p>pending</p>");
+  });
+  it("rejects the last selected editor if it has closed instead of inserting elsewhere", () => {
+    const f = fixture(false);
+    f.actions.add({ paper: f.paper, text: "pending" });
+    f.locate(5);
+    f.close();
+    document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
+    expect(f.core.insertHTML).not.toHaveBeenCalled();
   });
   it("explains a missing target and keeps the pending excerpt available for retry", () => {
     const f = fixture(false);

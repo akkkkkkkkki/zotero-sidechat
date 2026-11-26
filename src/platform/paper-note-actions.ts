@@ -92,6 +92,7 @@ export function noteSnippetHTML(
 export function createPaperNoteActions(deps: {
   window: () => Window;
   editors: () => PaperNoteEditor[];
+  currentEditor?: () => PaperNoteEditor | null;
   currentPaper: () => PaperIdentity | null;
   accepts: (editor: PaperNoteEditor, paper: PaperIdentity) => boolean;
   copy: (text: string) => void | Promise<void>;
@@ -112,6 +113,7 @@ export function createPaperNoteActions(deps: {
   >();
   let timer: ReturnType<typeof setInterval> | null = null;
   let pending: Snippet | null = null;
+  let latestTarget: Target | null = null;
   let notice: HTMLElement | null = null;
   let clearNotice: ReturnType<typeof setTimeout> | null = null;
   // Firefox can keep an editor registered briefly after its iframe is destroyed.
@@ -146,8 +148,20 @@ export function createPaperNoteActions(deps: {
     }
   };
   const valid = (paper: PaperIdentity, currentSelection = false): Target | null => {
-    const target = targets.get(key(paper));
+    let target = currentSelection ? latestTarget : targets.get(key(paper));
     try {
+      if (currentSelection) {
+        const editor = deps.currentEditor?.();
+        const core = editor && coreOf(editor);
+        const selection = editor && documentOf(editor)?.getSelection();
+        if (editor && core && selection?.anchorNode && core.view.dom.contains(selection.anchorNode))
+          target = {
+            editor,
+            core,
+            document: core.view.state.doc,
+            position: core.view.state.selection.to
+          };
+      }
       if (
         !target ||
         !deps.editors().includes(target.editor) ||
@@ -187,7 +201,7 @@ export function createPaperNoteActions(deps: {
       if (!listeners.has(editor)) {
         const capture = (event?: Event): void => {
           try {
-            const paper = deps.currentPaper(),
+            const paper = pending?.paper ?? deps.currentPaper(),
               live = coreOf(editor);
             const localInteraction = Boolean(
               live &&
@@ -195,20 +209,17 @@ export function createPaperNoteActions(deps: {
               event.type !== "selectionchange" &&
               live.view.dom.contains(event.target as Node)
             );
-            if (
-              !paper ||
-              !live ||
-              (!(doc.hasFocus() && live.view.hasFocus()) && !localInteraction) ||
-              !deps.accepts(editor, paper)
-            )
-              return;
-            targets.set(key(paper), {
+            if (!live || (!(doc.hasFocus() && live.view.hasFocus()) && !localInteraction)) return;
+            const target = {
               editor,
               core: live,
               document: live.view.state.doc,
               position: live.view.state.selection.to
-            });
+            };
+            latestTarget = target;
+            if (paper && deps.accepts(editor, paper)) targets.set(key(paper), target);
           } catch {
+            if (latestTarget?.editor === editor) latestTarget = null;
             for (const [id, target] of targets) if (target.editor === editor) targets.delete(id);
           }
         };
@@ -432,6 +443,7 @@ export function createPaperNoteActions(deps: {
       timer = null;
       dismiss();
       targets.clear();
+      latestTarget = null;
       for (const listener of listeners.values()) {
         listener.links?.dispose();
         detach(listener);

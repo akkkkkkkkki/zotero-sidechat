@@ -250,6 +250,20 @@ export function createPaperChats(deps: {
   const notes = createPaperNoteActions({
     window: () => z.getMainWindow(),
     editors: () => z.Notes?._editorInstances ?? [],
+    currentEditor: () => {
+      const node = z.getMainWindow().document.getElementById("zotero-context-pane-inner");
+      const context = unwrapElement(node) as
+        | (Element & {
+            mode?: string;
+            _getCurrentNotesContext?(): Element & {
+              _getCurrentEditor?(): Element & { _editorInstance?: PaperNoteEditor };
+            };
+          })
+        | null;
+      if (context?.mode !== "notes") return null;
+      const notesContext = unwrapElement(context._getCurrentNotesContext?.());
+      return unwrapElement(notesContext?._getCurrentEditor?.())?._editorInstance ?? null;
+    },
     currentPaper: () => lastRecord?.paper ?? null,
     accepts: (editor, paper) => {
       const note = editor._item;
