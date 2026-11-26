@@ -4,6 +4,18 @@ import { buildCodexConversationPrompt } from "./codex.mjs";
 import { defaultPaperSessionsRoot, openPaperSession } from "./paper-session.mjs";
 import { readFile, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute } from "node:path";
+import { createHash } from "node:crypto";
+
+const historyCursor = (messages) => ({
+  count: messages.length,
+  digest: createHash("sha256")
+    .update(JSON.stringify(messages.map(({ role, content }) => ({ role, content }))))
+    .digest("hex")
+});
+const matchesHistory = (cursor, messages) =>
+  cursor &&
+  cursor.count <= messages.length &&
+  historyCursor(messages.slice(0, cursor.count)).digest === cursor.digest;
 
 async function savedHistory(path, conversationId, requestId) {
   const match = /^paper-chat:(\d+-[A-Z0-9]{8}):(.+)$/u.exec(conversationId);
@@ -136,6 +148,7 @@ export function createPaperCodexBackend({
       )
         throw new Error("重新生成标识无效。");
       if (!Array.isArray(images) || images.length > 3) throw new Error("每次最多添加 3 张截图。");
+      const history = messages.filter((m) => m.role !== "system" && m.content?.trim());
       let historyImages = messages
         .filter((m) => m.role === "user")
         .slice(0, -1)
@@ -304,6 +317,12 @@ export function createPaperCodexBackend({
           onEvent({ model, created_at: new Date().toISOString(), done: true });
           return { exitCode: 0, sessionId: state.threadId, fullText: state.lastAnswer };
         }
+        // Older versions did not record which local messages reached the server.
+        // Rebuild once so previously omitted interrupted questions are recovered too.
+        if (state?.turnCount > 0 && !state.historyCursor) {
+          status("正在从本地记录恢复完整对话…");
+          state = null;
+        }
         const threadOptions = {
           model,
           cwd: client.directory,
@@ -349,7 +368,9 @@ export function createPaperCodexBackend({
               turnCount: state.turnCount - 1,
               pending: true,
               lastRequestId: undefined,
-              lastAnswer: undefined
+              lastAnswer: undefined,
+              historyCursor: state.previousHistoryCursor,
+              previousHistoryCursor: undefined
             };
             await session.save(state);
             status("正在重新生成最新回答…");
@@ -365,7 +386,14 @@ export function createPaperCodexBackend({
             state = { ...state, pending: false };
             await session.save(state);
           }
-        } else {
+        }
+        // Only append after a verified prefix. Edits or older incomplete state
+        // require rebuilding from local history rather than guessing what survived.
+        if (state?.turnCount > 0 && !matchesHistory(state.historyCursor, history)) {
+          status("正在从本地记录恢复完整对话…");
+          state = null;
+        }
+        if (!state || !threadId) {
           status("正在为此 chat 首次载入论文文字与历史…");
           const thread = await client.request("thread/start", {
             ...threadOptions,
@@ -373,12 +401,26 @@ export function createPaperCodexBackend({
             ...(pdf && (splitReading || readingMode === "auto") ? { dynamicTools: [PDF_TOOL] } : {})
           });
           threadId = thread.thread.id;
-          state = { version: 1, threadId, pdfFingerprint, turnCount: 0, pending: false };
+          state = {
+            version: 1,
+            threadId,
+            pdfFingerprint,
+            turnCount: 0,
+            pending: false,
+            historyCursor: historyCursor([])
+          };
           await session.save(state);
         }
-        if (state.turnCount === 0 && historyPath) {
-          const history = await savedHistory(historyPath, conversationId, requestId);
-          historyImages = history.flatMap((m, index) => {
+        const acknowledged = state.turnCount > 0 ? state.historyCursor.count : 0;
+        const acknowledgedUsers = history
+          .slice(0, acknowledged)
+          .filter((m) => m.role === "user").length;
+        const pendingMessages = state.turnCount > 0 ? history.slice(acknowledged) : messages;
+        const recoveringImages =
+          history.slice(acknowledged).filter((m) => m.role === "user").length > 1;
+        if (historyPath && (state.turnCount === 0 || recoveringImages)) {
+          const saved = await savedHistory(historyPath, conversationId, requestId);
+          historyImages = saved.flatMap((m, index) => {
             if (m.images.length > 3) throw new Error("历史截图格式无效。");
             return m.images.map((url, imageIndex) => {
               validateImage(url);
@@ -386,6 +428,7 @@ export function createPaperCodexBackend({
             });
           });
         }
+        historyImages = historyImages.filter((item) => item.turn > acknowledgedUsers);
         if (historyImages.length && !capability.vision)
           throw new Error(
             "当前模型不能读取历史截图。聊天记录已保留，请切换支持图片的模型或新建文字聊天。"
@@ -414,18 +457,20 @@ export function createPaperCodexBackend({
         }
         input.push({
           type: "text",
-          text: buildCodexConversationPrompt(messages, state.turnCount > 0)
+          text: buildCodexConversationPrompt(
+            pendingMessages,
+            state.turnCount > 0 && pendingMessages.length === 1
+          )
         });
-        if (state.turnCount === 0)
-          for (const item of historyImages) {
-            input.push(
-              {
-                type: "text",
-                text: `Earlier user message ${item.turn}, attached screenshot Fig. ${item.figure} (historical reference only):`
-              },
-              { type: "image", url: item.url }
-            );
-          }
+        for (const item of historyImages) {
+          input.push(
+            {
+              type: "text",
+              text: `Earlier user message ${item.turn}, attached screenshot Fig. ${item.figure} (historical reference only):`
+            },
+            { type: "image", url: item.url }
+          );
+        }
         images.forEach((url, index) => {
           input.push({
             type: "text",
@@ -444,7 +489,9 @@ export function createPaperCodexBackend({
           pending: false,
           turnCount: state.turnCount + 1,
           lastRequestId: requestId,
-          lastAnswer: fullText
+          lastAnswer: fullText,
+          previousHistoryCursor: state.historyCursor,
+          historyCursor: historyCursor([...history, { role: "assistant", content: fullText }])
         });
         onEvent({ model, created_at: new Date().toISOString(), done: true });
         return { exitCode: 0, sessionId: threadId, fullText };

@@ -6,6 +6,15 @@ import { join } from "node:path";
 export const defaultPaperSessionsRoot = () =>
   join(homedir(), "Zotero", "ai-explain", "codex-paper-sessions");
 
+const validCursor = (value) =>
+  value === undefined ||
+  (value !== null &&
+    typeof value === "object" &&
+    Number.isSafeInteger(value.count) &&
+    value.count >= 0 &&
+    typeof value.digest === "string" &&
+    /^[a-f0-9]{64}$/u.test(value.digest));
+
 /** IDs are hashed, never interpreted as paths. Only this plugin's isolated sessions are resumed. */
 export async function openPaperSession(root, conversationId) {
   if (typeof conversationId !== "string" || !conversationId || conversationId.length > 512)
@@ -25,7 +34,9 @@ export async function openPaperSession(root, conversationId) {
       state.turnCount < 0 ||
       typeof state.pending !== "boolean" ||
       (state.lastRequestId !== undefined && typeof state.lastRequestId !== "string") ||
-      (state.lastAnswer !== undefined && typeof state.lastAnswer !== "string")
+      (state.lastAnswer !== undefined && typeof state.lastAnswer !== "string") ||
+      !validCursor(state.historyCursor) ||
+      !validCursor(state.previousHistoryCursor)
     )
       throw new Error("invalid session");
   } catch (error) {

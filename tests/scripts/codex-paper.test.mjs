@@ -1,11 +1,16 @@
 import { Buffer } from "node:buffer";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPaperCodexBackend } from "../../scripts/llm-proxy/backends/codex-paper.mjs";
 
 const roots = [];
+const followHistory = (messages, content = "Follow up") => [
+  ...messages,
+  { role: "assistant", content: "Visual answer" },
+  { role: "user", content }
+];
 it("loads saved screenshots only when rebuilding, including more than one HTTP request could hold", async () => {
   const f = await fixture();
   f.args.conversationId += ":connection:test-epoch";
@@ -43,7 +48,12 @@ it("loads saved screenshots only when rebuilding, including more than one HTTP r
       .params.input.filter((i) => i.type === "image")
   ).toHaveLength(10);
   await rm(historyPath);
-  await f.backend.runTurn({ ...f.args, historyPath, requestId: "user-2" });
+  await f.backend.runTurn({
+    ...f.args,
+    historyPath,
+    requestId: "user-2",
+    messages: followHistory(f.args.messages)
+  });
   expect(
     f.requests
       .filter((r) => r.method === "turn/start")
@@ -166,6 +176,7 @@ async function fixture(pages = 3) {
   };
   return {
     backend,
+    sessionsRoot,
     create,
     pdf,
     client,
@@ -197,7 +208,7 @@ describe("persistent paper conversations", () => {
       effort: "medium",
       messages: [
         ...f.args.messages,
-        { role: "assistant", content: "OLD_ANSWER" },
+        { role: "assistant", content: "Visual answer" },
         { role: "user", content: "[p.2] QUOTED_PASSAGE Follow-up?" }
       ]
     };
@@ -213,6 +224,173 @@ describe("persistent paper conversations", () => {
     expect(f.requests.find((r) => r.method === "thread/start").params.ephemeral).toBe(false);
     expect(f.pdf.image).not.toHaveBeenCalled();
     expect(f.client.dispose).toHaveBeenCalledTimes(2);
+  });
+  it("recovers the omitted quote and partial answer before a new question after stopping", async () => {
+    const f = await fixture();
+    await f.backend.runTurn(f.args);
+    const quoted = {
+      ...f.args,
+      requestId: "quote",
+      messages: followHistory(
+        f.args.messages,
+        "[p.4] <<<QUOTED PASSAGE>>> rrelative, <<<END QUOTE>>> What is this?"
+      )
+    };
+    f.fail();
+    await expect(f.backend.runTurn(quoted)).rejects.toThrow("interrupted");
+    f.recover();
+    const next = {
+      ...quoted,
+      requestId: "format",
+      messages: [
+        ...quoted.messages,
+        { role: "assistant", content: "Partial explanation" },
+        { role: "user", content: "What format?" }
+      ]
+    };
+    await f.create().runTurn(next);
+    const replay = turns(f)
+      .at(-1)
+      .input.map((i) => i.text ?? "")
+      .join("\n");
+    expect(replay).toContain("rrelative");
+    expect(replay).toContain("Partial explanation");
+    expect(replay).toContain("What format?");
+    expect(replay).not.toContain("UNIQUE_PAPER_TEXT");
+    expect(turns(f).at(-1).threadId).toBe(turns(f)[0].threadId);
+    // A second interrupted correction, followed by a one-word typo correction.
+    const correction = {
+      ...next,
+      requestId: "correction",
+      messages: followHistory(next.messages, "I mean r relative. Is context lost?")
+    };
+    f.fail();
+    await expect(f.backend.runTurn(correction)).rejects.toThrow("interrupted");
+    f.recover();
+    const typo = {
+      ...correction,
+      requestId: "typo",
+      messages: [...correction.messages, { role: "user", content: "lost" }]
+    };
+    await f.create().runTurn(typo);
+    expect(turns(f).at(-1).input[0].text).toContain("I mean r relative");
+    expect(turns(f).at(-1).input[0].text).toContain("lost");
+    await f.create().runTurn({
+      ...typo,
+      requestId: "continue",
+      messages: followHistory(typo.messages, "Thanks")
+    });
+    expect(turns(f).at(-1).input).toEqual([{ type: "text", text: "Thanks" }]);
+  });
+  it("restores an interrupted screenshot without resending already acknowledged screenshots", async () => {
+    const f = await fixture();
+    const original = {
+      ...f.args,
+      messages: f.args.messages.map((m) =>
+        m.role === "user" ? { ...m, images: [screenshot] } : m
+      ),
+      images: [screenshot]
+    };
+    await f.backend.runTurn(original);
+    const stopped = {
+      ...f.args,
+      requestId: "stopped",
+      messages: followHistory(original.messages, "This image?"),
+      images: [screenshot]
+    };
+    stopped.messages.at(-1).images = [screenshot];
+    f.fail();
+    await expect(f.backend.runTurn(stopped)).rejects.toThrow();
+    f.recover();
+    await f.create().runTurn({
+      ...stopped,
+      requestId: "next",
+      images: [],
+      messages: [...stopped.messages, { role: "user", content: "Explain it" }]
+    });
+    expect(
+      turns(f)
+        .at(-1)
+        .input.filter((i) => i.type === "image")
+    ).toHaveLength(1);
+    expect(turns(f).at(-1).input[0].text).toContain("This image?");
+  });
+  it("recovers interrupted screenshots from the local file when HTTP history omits images", async () => {
+    const f = await fixture();
+    await f.backend.runTurn({ ...f.args, images: [screenshot] });
+    const root = await mkdtemp(join(tmpdir(), "stopped-paper-history-"));
+    roots.push(root);
+    const directory = join(root, "ai-explain", "chats");
+    await mkdir(directory, { recursive: true });
+    const path = join(directory, "1-PAPER001.json");
+    const stopped = {
+      ...f.args,
+      requestId: "stopped",
+      historyPath: path,
+      images: [screenshot],
+      messages: followHistory(f.args.messages, "Read this figure")
+    };
+    f.fail();
+    await expect(f.backend.runTurn(stopped)).rejects.toThrow("interrupted");
+    f.recover();
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 1,
+        paper: { libraryID: 1, itemKey: "PAPER001" },
+        chats: [
+          {
+            id: "chat-a",
+            messages: [
+              { id: "user-1", role: "user", images: [{ dataUrl: screenshot }] },
+              { role: "assistant", content: "Visual answer" },
+              { id: "stopped", role: "user", images: [{ dataUrl: screenshot }] },
+              { id: "next", role: "user", images: [] }
+            ]
+          }
+        ]
+      })
+    );
+    await f.create().runTurn({
+      ...stopped,
+      requestId: "next",
+      images: [],
+      messages: [...stopped.messages, { role: "user", content: "What is the format?" }]
+    });
+    expect(
+      turns(f)
+        .at(-1)
+        .input.filter((i) => i.type === "image")
+    ).toEqual([{ type: "image", url: screenshot }]);
+    expect(
+      turns(f)
+        .at(-1)
+        .input.some((i) => i.text?.includes("Earlier user message 2"))
+    ).toBe(true);
+    expect(turns(f).at(-1).input[0].text).not.toContain("UNIQUE_PAPER_TEXT");
+  });
+  it("rebuilds legacy sessions once so omissions from before the fix are repaired", async () => {
+    const f = await fixture();
+    await f.backend.runTurn(f.args);
+    const [directory] = await readdir(f.sessionsRoot);
+    const path = join(f.sessionsRoot, directory, "session.json");
+    const old = JSON.parse(await readFile(path, "utf8"));
+    delete old.historyCursor;
+    delete old.previousHistoryCursor;
+    await writeFile(path, JSON.stringify(old));
+    const next = {
+      ...f.args,
+      requestId: "new",
+      messages: followHistory(f.args.messages, "Continue")
+    };
+    await f.create().runTurn(next);
+    expect(turns(f).at(-1).threadId).not.toBe(turns(f)[0].threadId);
+    expect(turns(f).at(-1).input.at(-1).text).toContain("UNIQUE_PAPER_TEXT");
+    await f
+      .create()
+      .runTurn({ ...next, requestId: "third", messages: followHistory(next.messages, "Next") });
+    expect(f.requests.filter((r) => r.method === "thread/start")).toHaveLength(2);
+    expect(turns(f).at(-1).input).toEqual([{ type: "text", text: "Next" }]);
   });
   it("only renders requested pages, even in a long PDF", async () => {
     const f = await fixture(120);
@@ -239,7 +417,7 @@ describe("persistent paper conversations", () => {
     const next = {
       ...f.args,
       requestId: "user-2",
-      messages: [...f.args.messages, { role: "user", content: "retry question" }]
+      messages: followHistory(f.args.messages, "retry question")
     };
     await expect(f.backend.runTurn(next)).rejects.toThrow("interrupted");
     f.recover();
@@ -273,7 +451,7 @@ describe("persistent paper conversations", () => {
     const follow = {
       ...f.args,
       requestId: "q2",
-      messages: [...f.args.messages, { role: "user", content: "Follow up" }]
+      messages: followHistory(f.args.messages)
     };
     await f.backend.runTurn(follow);
     const again = { ...follow, requestId: "q2-v2", replacesRequestId: "q2" };
@@ -293,8 +471,9 @@ describe("persistent paper conversations", () => {
   it("retries an interrupted regeneration without deleting earlier turns again", async () => {
     const f = await fixture();
     await f.backend.runTurn(f.args);
-    await f.backend.runTurn({ ...f.args, requestId: "q2" });
-    const again = { ...f.args, requestId: "q2-v2", replacesRequestId: "q2" };
+    const follow = { ...f.args, requestId: "q2", messages: followHistory(f.args.messages) };
+    await f.backend.runTurn(follow);
+    const again = { ...follow, requestId: "q2-v2", replacesRequestId: "q2" };
     f.fail();
     await expect(f.backend.runTurn(again)).rejects.toThrow("interrupted");
     f.recover();
@@ -306,14 +485,15 @@ describe("persistent paper conversations", () => {
   it("recovers a crash after rollback without removing another successful turn", async () => {
     const f = await fixture();
     await f.backend.runTurn(f.args);
-    await f.backend.runTurn({ ...f.args, requestId: "q2" });
+    const follow = { ...f.args, requestId: "q2", messages: followHistory(f.args.messages) };
+    await f.backend.runTurn(follow);
     const original = f.client.request.getMockImplementation();
     f.client.request.mockImplementation(async (method, params) => {
       const result = await original(method, params);
       if (method === "thread/rollback") throw new Error("crash after rollback");
       return result;
     });
-    const again = { ...f.args, requestId: "q2-v2", replacesRequestId: "q2" };
+    const again = { ...follow, requestId: "q2-v2", replacesRequestId: "q2" };
     await expect(f.backend.runTurn(again)).rejects.toThrow("crash after rollback");
     f.client.request.mockImplementation(original);
     await f.create().runTurn(again);
@@ -367,9 +547,11 @@ describe("pasted screenshots", () => {
   it("sends image content on its turn only, then resumes without resending it", async () => {
     const f = await fixture();
     await f.backend.runTurn({ ...f.args, images: [screenshot] });
-    await f
-      .create()
-      .runTurn({ ...f.args, requestId: "follow", messages: [{ role: "user", content: "Why?" }] });
+    await f.create().runTurn({
+      ...f.args,
+      requestId: "follow",
+      messages: followHistory(f.args.messages, "Why?")
+    });
     expect(turns(f)[0].input.at(-1)).toEqual({ type: "image", url: screenshot });
     expect(turns(f)[0].input.at(-2).text).toContain("Fig. 1");
     expect(turns(f)[1].input).toEqual([{ type: "text", text: "Why?" }]);
@@ -387,7 +569,7 @@ describe("pasted screenshots", () => {
     expect(turns(f)[0].input.some((i) => i.text?.includes("Earlier user message 1"))).toBe(true);
     await f.backend.runTurn({
       ...f.args,
-      messages,
+      messages: followHistory(messages),
       readingMode: "text",
       initialPages: 0,
       requestId: "next"
@@ -452,7 +634,7 @@ describe("global paper reading preferences", () => {
       ...f.args,
       readingMode: "full",
       requestId: "follow",
-      messages: [{ role: "user", content: "Why?" }]
+      messages: followHistory(f.args.messages, "Why?")
     });
     expect(turns(f)[1].input.filter((i) => i.type === "image")).toHaveLength(0);
     expect(turns(f)[1].threadId).toBe(turns(f)[0].threadId);
@@ -470,10 +652,22 @@ it("keeps initial images separate from per-turn limits and resumes when the limi
   await f.backend.runTurn({ ...f.args, initialPages: 2, pageBudget: 0 });
   expect(f.pdf.toolPages).toHaveBeenCalledTimes(2);
   f.useTool({ pages: [4] });
-  await f.backend.runTurn({ ...f.args, requestId: "q2", initialPages: 2, pageBudget: 4 });
+  const next = {
+    ...f.args,
+    requestId: "q2",
+    initialPages: 2,
+    pageBudget: 4,
+    messages: followHistory(f.args.messages)
+  };
+  await f.backend.runTurn(next);
   expect(f.toolResults.at(-1).success).toBe(true);
   expect(f.pdf.toolPages).toHaveBeenCalledTimes(3);
-  await f.backend.runTurn({ ...f.args, requestId: "q3", initialPages: 2, pageBudget: 0 });
+  await f.backend.runTurn({
+    ...next,
+    requestId: "q3",
+    pageBudget: 0,
+    messages: followHistory(next.messages, "Again")
+  });
   expect(f.toolResults.at(-1).success).toBe(false);
   expect(f.pdf.toolPages).toHaveBeenCalledTimes(3);
   expect(f.requests.filter((r) => r.method === "thread/start")).toHaveLength(1);
@@ -510,7 +704,7 @@ it("keeps the text-only model session when the follow-up budget changes", async 
     initialPages: 0,
     pageBudget: 8,
     requestId: "follow",
-    messages: [{ role: "user", content: "Why?" }]
+    messages: followHistory(f.args.messages, "Why?")
   });
   expect(turns(f)[1].threadId).toBe(turns(f)[0].threadId);
   expect(turns(f)[1].input).toEqual([{ type: "text", text: "Why?" }]);
