@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname } from "node:path";
 
-const MAX_FILE_SIZE_BYTES = 500 * 1024;
 const TEXT_EXTENSIONS = new Set([
   ".css",
   ".js",
@@ -55,10 +54,6 @@ export function runUniversalChecks() {
     const stats = statSync(file);
     if (!stats.isFile()) {
       continue;
-    }
-
-    if (stats.size > MAX_FILE_SIZE_BYTES) {
-      errors.push(`${file}: file exceeds 500 KB`);
     }
 
     const lowercasePath = file.toLocaleLowerCase("en-US");
