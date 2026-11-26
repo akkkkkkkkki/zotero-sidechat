@@ -159,7 +159,10 @@ describe("paper-chat composer interactions", () => {
     view.update(record);
     view.root.querySelector<HTMLButtonElement>('[data-action="copy-paper-message"]')?.click();
     await vi.waitFor(() => {
-      expect(view.root.textContent).toContain("已复制");
+      expect(
+        view.root.querySelector('[data-action="copy-paper-message"]')?.getAttribute("aria-label")
+      ).toBe("已复制");
+      expect(view.root.textContent).not.toContain("已复制");
     });
     expect(writeText).toHaveBeenCalledWith(chat.messages[0]?.content);
     writeText.mockRejectedValueOnce(new Error("denied"));

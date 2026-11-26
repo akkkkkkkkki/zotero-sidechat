@@ -33,10 +33,29 @@ export function createPaperMessageActions(
     bar.append(button);
     return button;
   };
-  const copy = control("复制", "copy-paper-message", ["M9 9h11v11H9z", "M15 5V3H3v12h2"]);
+  const copyPaths = ["M9 9h11v11H9z", "M15 5V3H3v12h2"];
+  const copy = control("复制", "copy-paper-message", copyPaths);
+  let resetTimer: ReturnType<typeof setTimeout> | undefined;
+  const showCopied = (copied: boolean): void => {
+    const svg = copy.querySelector("svg");
+    if (!svg) return;
+    svg.replaceChildren(
+      ...(copied ? ["M5 12l4 4L19 6"] : copyPaths).map((d) => {
+        const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", d);
+        return path;
+      })
+    );
+    copy.title = copied ? "已复制" : "复制";
+    copy.setAttribute("aria-label", copy.title);
+  };
   const feedback = element("span");
   feedback.setAttribute("role", "status");
   copy.addEventListener("click", () => {
+    if (resetTimer !== undefined) clearTimeout(resetTimer);
+    resetTimer = undefined;
+    showCopied(false);
+    feedback.textContent = "";
     copy.disabled = true;
     void (async () => {
       try {
@@ -46,7 +65,11 @@ export function createPaperMessageActions(
           if (!clipboard) throw new Error("Clipboard unavailable");
           await clipboard.writeText(content);
         }
-        feedback.textContent = "已复制";
+        showCopied(true);
+        resetTimer = setTimeout(() => {
+          showCopied(false);
+          resetTimer = undefined;
+        }, 2000);
       } catch {
         feedback.textContent = "复制失败，请选中文字复制";
       } finally {

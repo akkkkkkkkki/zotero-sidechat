@@ -367,10 +367,6 @@ export function paperSettingsView(
     if (countField) countField.hidden = readingMode !== "auto";
     const compatible = provider.value === "compatible";
     fullHint.hidden = readingMode !== "full";
-    fullHint.textContent =
-      compatible && capabilities.pdf === "yes"
-        ? "直接提供 PDF 文件。"
-        : "整篇转为页面图片，最多 40 页。";
     const canRead =
       !compatible ||
       (capabilities.images === "yes" &&
@@ -381,6 +377,11 @@ export function paperSettingsView(
           model: model.value,
           capabilities
         }));
+    fullHint.textContent =
+      compatible && capabilities.pdf === "yes"
+        ? "直接提供 PDF 文件。"
+        : "首次最多提供 40 页图片。更长的论文请选择全文文字或前 N 页图片。" +
+          (canRead ? "其余页面可按每问上限补看。" : "");
     readingStatus.textContent =
       Number(budget.value) > 0 && !canRead
         ? capabilities.images === "yes"
