@@ -6,17 +6,17 @@
 `main`，当前包版本为 0.5.0。源码、构建、安装和使用说明都以本仓库为准，构建不需要克隆其他项目。
 
 来源记录保留在
-[NOTICE](../NOTICE.md)。插件沿用原扩展 ID，以便更新现有安装并保留已有设置和聊天；不要只为修改显示名称而更换 ID。
+[NOTICE](../NOTICE.md)。插件使用独立扩展 ID（`zotero-sidechat@akkkkkkkkki.github.io`），同时保留原有本地设置与聊天存储路径。
 
 ## 获取当前项目
 
 ```bash
-git clone git@github.com:akkkkkkkkki/zotero-sidechat.git
+git clone https://github.com/akkkkkkkkki/zotero-sidechat.git
 cd zotero-sidechat
 npm ci
 ```
 
-当前为私有仓库，需要已有 GitHub 访问权限。完整安装步骤见
+完整安装步骤见
 [INSTALL.md](INSTALL.md)。仓库链接和发布配置已指向当前项目，日常维护无需重新绑定其他仓库。
 
 ## 平时修改
@@ -43,7 +43,7 @@ npm run package
 `https://zotero-paper-chat.invalid/updates.json`
 占位（无法获取更新）。配置后更新地址只指向自己的 GitHub Release。Release 包携带 SHA-256 校验值。
 
-GitHub 私有仓库的 Release 下载需要权限，Zotero 自动更新不能依赖浏览器的 GitHub 登录状态。因此私有阶段主要使用手动安装；不要承诺其他用户能直接自动更新。
+公开仓库发布正式 Release（非 Draft）并附带 `updates.json` 后，Zotero 可通过该地址检查更新。
 
 ## 当前验证范围
 

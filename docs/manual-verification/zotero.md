@@ -72,7 +72,7 @@ If Zotero reports that the add-on is incompatible after rebuilding:
 - Confirm the manifest contains `strict_min_version` and `strict_max_version` under
   `applications.zotero`.
 - Confirm release compatibility is stated as Zotero 8.0 through 9.99.99.
-- Confirm the manifest id is email-style, such as `zotero-ai-explain@vishnutskumar.github.io`, not a
+- Confirm the manifest id is email-style, such as `zotero-sidechat@akkkkkkkkki.github.io`, not a
   local placeholder id.
 - Close Zotero, remove the stale add-on entry from the Plugins window if present, and restart
   Zotero.

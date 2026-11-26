@@ -20,7 +20,7 @@ describe("addon manifest", () => {
   });
 
   it("uses a Zotero-compatible email-style extension id", () => {
-    expect(manifest.applications.zotero.id).toBe("zotero-ai-explain@vishnutskumar.github.io");
+    expect(manifest.applications.zotero.id).toBe("zotero-sidechat@akkkkkkkkki.github.io");
     expect(manifest.applications.zotero.id).toMatch(/^[^@\s]+@[^@\s]+\.[^@\s]+$/u);
   });
 

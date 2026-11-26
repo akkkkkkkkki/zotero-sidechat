@@ -6,11 +6,10 @@
 
 仓库地址：<https://github.com/akkkkkkkkki/zotero-sidechat>。
 
-私有仓库需要当前用户的 GitHub 权限。优先使用已有的 GitHub SSH/HTTPS 登录；不要索要或输出私钥、API
-Key、Codex 认证文件。
+安装或排查过程中不要索要或输出私钥、API Key、Codex 认证文件。
 
 ```bash
-git clone git@github.com:akkkkkkkkki/zotero-sidechat.git
+git clone https://github.com/akkkkkkkkki/zotero-sidechat.git
 cd zotero-sidechat
 ```
 
@@ -39,18 +38,18 @@ npm run verify
 npm run package
 ```
 
-安装包位于
-`dist/zotero-sidechat-v<版本号>.xpi`。安装包使用新名称，扩展 ID 和数据路径沿用旧值以保留升级路径；界面名称为 SideChat
-for Zotero。
+安装包位于 `dist/zotero-sidechat-v<版本号>.xpi`，扩展 ID 为
+`zotero-sidechat@akkkkkkkkki.github.io`，界面名称为 SideChat for Zotero。
 
 ## 4. 安装到 Zotero
 
 在 Zotero「工具 → 插件」中，通过齿轮菜单选择「从文件安装插件」，打开生成的 XPI。完全退出并重新打开 Zotero 后加载。
 
-如果此前通过开发目录安装过同 ID 插件，先检查实际安装位置并备份现有插件文件，再更新原安装或迁移到 XPI 安装；不要同时注册两份。不要删除 Zotero
+如果此前通过开发目录安装过插件，先检查实际安装位置并备份现有插件文件，再更新原安装或迁移到 XPI 安装；不要同时注册两份。不要删除 Zotero
 profile、数据库或聊天目录，也不要强制结束正在写入数据的 Zotero 进程。
 
-本插件使用原 Zotero AI Explain 的扩展 ID，会替换同 ID 的安装，不能与它同时启用。
+如果本机曾安装过旧扩展 ID（`zotero-ai-explain@vishnutskumar.github.io`）的本地构建或原版 Zotero AI
+Explain，请先在插件管理页禁用或移除旧条目，避免两份侧栏同时启用；原有聊天记录与设置路径会自动保留。
 
 ## 5. 配置并验证文章聊天
 

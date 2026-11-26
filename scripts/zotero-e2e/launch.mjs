@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PLUGIN_ID = "zotero-ai-explain@vishnutskumar.github.io";
+export const PLUGIN_ID = "zotero-sidechat@akkkkkkkkki.github.io";
 export const STARTUP_LINE = "Zotero AI Explain startup";
 export const DEFAULT_BINARY = "/Applications/Zotero.app/Contents/MacOS/zotero";
 export const DEFAULT_MARIONETTE_PORT = 2828;
