@@ -34,6 +34,11 @@ function fixture() {
     bottom: y + height,
     toJSON: () => ({})
   });
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+    configurable: true,
+    writable: true,
+    value: () => rect(220, 65, 60, 20)
+  });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement
   ) {
@@ -67,6 +72,57 @@ function fixture() {
   return { root, messages, add, note, copy, helper, message, select, button };
 }
 describe("answer selection action", () => {
+  it.each(["note-answer", "quote-answer"])(
+    "accepts Gecko's split math selection for %s",
+    (action) => {
+      const f = fixture();
+      const body = f.message("a1", "assistant", String.raw`文字 $p$ 和 $n$，力矩 $p \times f$。`);
+      const whole = f.select(body);
+      const ranges: Range[] = [];
+      let start = whole.cloneRange();
+      for (const mathml of Array.from(body.querySelectorAll(".katex-mathml"))) {
+        start.setEndBefore(mathml);
+        ranges.push(start);
+        start = whole.cloneRange();
+        start.setStartAfter(mathml);
+      }
+      ranges.push(start);
+      const nativeSelection = document.getSelection();
+      vi.spyOn(document, "getSelection").mockReturnValue({
+        isCollapsed: false,
+        rangeCount: ranges.length,
+        getRangeAt: (i: number) => ranges[i],
+        removeAllRanges: () => nativeSelection?.removeAllRanges()
+      } as unknown as Selection);
+      document.dispatchEvent(new Event("selectionchange"));
+      const button = f.root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
+      expect(button?.hidden).toBe(false);
+      button?.click();
+      const calls = action === "note-answer" ? f.note.mock.calls : f.add.mock.calls;
+      expect(calls[0]?.[1]).toBe(String.raw`文字 $p$ 和 $n$，力矩 $p \times f$。`);
+    }
+  );
+  it("does not merge disjoint selections over unselected prose", () => {
+    const f = fixture();
+    const body = f.message("a1", "assistant", "selected OMIT selected");
+    const whole = f.select(body);
+    const text = body.querySelector("p")?.firstChild;
+    if (!text) throw new Error("Missing text");
+    const a = whole.cloneRange(),
+      b = whole.cloneRange();
+    a.setStart(text, 0);
+    a.setEnd(text, 8);
+    b.setStart(text, 14);
+    b.setEnd(text, 22);
+    vi.spyOn(document, "getSelection").mockReturnValue({
+      isCollapsed: false,
+      rangeCount: 2,
+      removeAllRanges: vi.fn(),
+      getRangeAt: (i: number) => [a, b][i]
+    } as unknown as Selection);
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(f.button.hidden).toBe(true);
+  });
   it("captures formatted text, keeps the button inside a narrow pane and sends only on click", () => {
     const f = fixture();
     f.select(f.message("a1"));

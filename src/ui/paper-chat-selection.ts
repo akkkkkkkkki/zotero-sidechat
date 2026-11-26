@@ -64,16 +64,43 @@ export function createAnswerSelection(
     (node.nodeType === 1 ? (node as Element) : node.parentElement)?.closest(
       '.zotero-ai-paper-chat-message[data-role="assistant"] > .zotero-ai-paper-chat-body'
     ) ?? null;
-  const readSelection = (): AnswerExcerpt | null => {
+  const selectionRange = (): Range | null => {
     const selection = doc.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
-      return null;
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+    const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i))
+      .filter((range) => !range.collapsed)
+      .sort((a, b) => a.compareBoundaryPoints(0, b));
+    const first = ranges[0];
+    if (!first) return null;
+    const body = bodyAt(first.startContainer);
+    if (!body || !messages.contains(body)) return null;
+    if (ranges.length === 1) return bodyAt(first.endContainer) === body ? first : null;
+    const combined = first.cloneRange();
+    for (const range of ranges) {
+      if (bodyAt(range.startContainer) !== body || bodyAt(range.endContainer) !== body) return null;
+      // Gecko splits a drag selection around KaTeX's unselectable MathML layer.
+      // Join those pieces, but never fill a gap containing unselected visible prose.
+      const gap = doc.createRange();
+      gap.setStart(combined.endContainer, combined.endOffset);
+      gap.setEnd(range.startContainer, range.startOffset);
+      const ancestor =
+        gap.commonAncestorContainer.nodeType === 1
+          ? (gap.commonAncestorContainer as Element)
+          : gap.commonAncestorContainer.parentElement;
+      if (!ancestor?.closest(".katex-mathml")) {
+        const content = gap.cloneContents();
+        for (const hidden of Array.from(content.querySelectorAll(".katex-mathml"))) hidden.remove();
+        if (content.textContent.trim()) return null;
+      }
+      if (range.compareBoundaryPoints(2, combined) > 0)
+        combined.setEnd(range.endContainer, range.endOffset);
     }
-    const range = selection.getRangeAt(0);
+    return combined;
+  };
+  const readSelection = (range = selectionRange()): AnswerExcerpt | null => {
+    if (!range) return null;
     const body = bodyAt(range.startContainer);
-    if (!body || body !== bodyAt(range.endContainer) || !messages.contains(body)) {
-      return null;
-    }
+    if (!body) return null;
     const messageId = body.parentElement?.dataset.messageId;
     if (!messageId) {
       return null;
@@ -110,14 +137,12 @@ export function createAnswerSelection(
   };
   const show = (): void => {
     if (!add) return;
-    const quote = readSelection();
-    if (!quote) {
+    const range = selectionRange();
+    const quote = readSelection(range);
+    if (!quote || !range) {
       hide();
       return;
     }
-    const selection = doc.getSelection();
-    if (!selection?.rangeCount) return;
-    const range = selection.getRangeAt(0);
     const bounds = messages.getBoundingClientRect();
     const rootBounds = root.getBoundingClientRect();
     const left = Math.max(bounds.left, rootBounds.left, 0) + 6;
