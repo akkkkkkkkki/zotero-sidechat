@@ -58,7 +58,6 @@ export const SETTINGS_FIELDS = {
   chatProvider: "chatProvider",
   embedProvider: "embedProvider",
   openaiApiKey: "openaiApiKey",
-  anthropicApiKey: "anthropicApiKey",
   geminiApiKey: "geminiApiKey"
 } as const;
 
@@ -423,7 +422,7 @@ export type ProxySettingsState = {
   /**
    * Optional /api/diagnostics snapshot from the running proxy. When
    * supplied, the renderer paints a "Discovered binaries" block so the
-   * user can see whether codex / claude were found and which paths
+   * user can see whether codex was found and which paths
    * the proxy searched (Bug B2). When undefined the block is hidden.
    */
   readonly diagnostics?: ProxyDiagnostics;
@@ -444,7 +443,6 @@ export type BinaryDiagnostics =
 export type ProxyDiagnostics = {
   readonly binaries: {
     readonly codex: BinaryDiagnostics;
-    readonly claude: BinaryDiagnostics;
   };
   readonly path: {
     readonly enrichment: {
@@ -469,7 +467,7 @@ function renderProxySection(state: ProxySettingsState): HTMLElement {
 
   const blurb = document.createElement("p");
   blurb.className = "zotero-ai-proxy__blurb";
-  blurb.textContent = "Required for Codex / Claude CLI presets. Skip otherwise.";
+  blurb.textContent = "Required for the Codex CLI preset. Skip otherwise.";
   blurb.setAttribute("style", SECTION_BLURB_STYLE);
 
   const statusRow = document.createElement("div");
@@ -606,7 +604,7 @@ function renderProxySection(state: ProxySettingsState): HTMLElement {
   section.append(makeField("proxyPort", "Proxy port", String(state.port)));
 
   // Auto-start toggle. Defaults to checked so the proxy is ready when
-  // the user picks a codex/claude preset; unchecking it stops the
+  // the user picks the codex preset; unchecking it stops the
   // auto-spawn on plugin load (the user can still hit Start manually).
   const autoStartRow = document.createElement("label");
   autoStartRow.className = "zotero-ai-proxy__autostart";
@@ -633,7 +631,7 @@ function renderProxySection(state: ProxySettingsState): HTMLElement {
 
 /**
  * Render the "Discovered binaries" block under the proxy section. Shows
- * codex / claude resolved paths (or "not found" with the searched list)
+ * the codex resolved path (or "not found" with the searched list)
  * plus the PATH-enrichment provenance ("inherited from /bin/zsh login
  * shell" vs "static fallback"). The HTML is fixed shape so
  * `updateProxyDiagnostics` can update it in place after async pushes.
@@ -658,16 +656,13 @@ function renderProxyDiagnostics(diagnostics: ProxyDiagnostics): HTMLElement {
   block.append(
     renderBinaryRow("Codex CLI", "codex", diagnostics.binaries.codex, "PROXY_CODEX_BIN")
   );
-  block.append(
-    renderBinaryRow("Claude CLI", "claude", diagnostics.binaries.claude, "PROXY_CLAUDE_BIN")
-  );
   block.append(renderPathEnrichment(diagnostics.path.enrichment));
   return block;
 }
 
 function renderBinaryRow(
   label: string,
-  kind: "codex" | "claude",
+  kind: "codex",
   binary: BinaryDiagnostics,
   envVar: string
 ): HTMLElement {
@@ -721,9 +716,7 @@ function renderPathEnrichment(enrichment: ProxyDiagnostics["path"]["enrichment"]
 const CHAT_PROVIDER_OPTIONS: readonly { value: ChatProviderKind; label: string }[] = [
   { value: "ollama", label: "Ollama (local)" },
   { value: "codex-cli", label: "Codex CLI (via proxy)" },
-  { value: "claude-cli", label: "Claude CLI (via proxy)" },
-  { value: "codex-api", label: "OpenAI / Codex API (direct)" },
-  { value: "claude-api", label: "Anthropic Claude API (direct)" }
+  { value: "codex-api", label: "OpenAI / Codex API (direct)" }
 ];
 
 const EMBED_PROVIDER_OPTIONS: readonly { value: EmbedProviderKind; label: string }[] = [
@@ -767,7 +760,7 @@ function renderPresetSection(currentPreset: PresetId): HTMLElement {
 /**
  * Render the chat-backend section. Includes the provider selector, URL
  * field, model field with picker, and a place for the conditional
- * OpenAI / Anthropic API-key inputs.
+ * OpenAI API-key input.
  */
 function renderChatSection(ollama: OllamaSettings, profile: ProviderProfileSettings): HTMLElement {
   const chatProvider = makeSelect(
@@ -792,19 +785,11 @@ function renderChatSection(ollama: OllamaSettings, profile: ProviderProfileSetti
   );
   openaiKey.dataset.providerKeyFor = "openai";
 
-  const anthropicKey = makePasswordField(
-    "anthropicApiKey",
-    "Anthropic API key",
-    profile.anthropicApiKey,
-    "Used when chat backend = Claude API."
-  );
-  anthropicKey.dataset.providerKeyFor = "anthropic";
-
   return makeSection({
     className: "zotero-ai-chat-section",
     heading: "Chat Backend",
     blurb: "Backend that answers Explain / Ask requests.",
-    children: [chatProvider, chatUrl, chatModel, openaiKey, anthropicKey]
+    children: [chatProvider, chatUrl, chatModel, openaiKey]
   });
 }
 
@@ -991,10 +976,9 @@ export function updateApiKeyVisibility(
   const requires = new Set<string>();
   if (selection.chatProvider === "codex-api") requires.add("openai");
   if (selection.embedProvider === "openai") requires.add("openai");
-  if (selection.chatProvider === "claude-api") requires.add("anthropic");
   if (selection.embedProvider === "gemini") requires.add("gemini");
 
-  for (const key of ["openai", "anthropic", "gemini"]) {
+  for (const key of ["openai", "gemini"]) {
     const row = root.querySelector<HTMLElement>(`[data-provider-key-for="${key}"]`);
     if (row === null) continue;
     const show = requires.has(key);
@@ -1019,7 +1003,6 @@ export type SettingsFormValues = {
   readonly chatProvider?: ChatProviderKind;
   readonly embedProvider?: EmbedProviderKind;
   readonly openaiApiKey?: string;
-  readonly anthropicApiKey?: string;
   readonly geminiApiKey?: string;
 };
 
@@ -1150,7 +1133,6 @@ export function wireSettingsView(input: {
     chatModel: root.querySelector<HTMLInputElement>('[name="chatModel"]'),
     embeddingModel: root.querySelector<HTMLInputElement>('[name="embeddingModel"]'),
     openaiApiKey: root.querySelector<HTMLInputElement>('[name="openaiApiKey"]'),
-    anthropicApiKey: root.querySelector<HTMLInputElement>('[name="anthropicApiKey"]'),
     geminiApiKey: root.querySelector<HTMLInputElement>('[name="geminiApiKey"]')
   } as const;
 
@@ -1168,7 +1150,6 @@ export function wireSettingsView(input: {
     chatProvider: root.querySelector<HTMLElement>('[data-error-for="chatProvider"]'),
     embedProvider: root.querySelector<HTMLElement>('[data-error-for="embedProvider"]'),
     openaiApiKey: root.querySelector<HTMLElement>('[data-error-for="openaiApiKey"]'),
-    anthropicApiKey: root.querySelector<HTMLElement>('[data-error-for="anthropicApiKey"]'),
     geminiApiKey: root.querySelector<HTMLElement>('[data-error-for="geminiApiKey"]')
   } as const;
 
@@ -1217,7 +1198,6 @@ export function wireSettingsView(input: {
       chatProvider?: ChatProviderKind;
       embedProvider?: EmbedProviderKind;
       openaiApiKey?: string;
-      anthropicApiKey?: string;
       geminiApiKey?: string;
     } = {};
     if (selects.chatProvider !== null) {
@@ -1228,9 +1208,6 @@ export function wireSettingsView(input: {
     }
     if (inputs.openaiApiKey !== null) {
       optional.openaiApiKey = inputs.openaiApiKey.value.trim();
-    }
-    if (inputs.anthropicApiKey !== null) {
-      optional.anthropicApiKey = inputs.anthropicApiKey.value.trim();
     }
     if (inputs.geminiApiKey !== null) {
       optional.geminiApiKey = inputs.geminiApiKey.value.trim();
@@ -1268,9 +1245,6 @@ export function wireSettingsView(input: {
     // corresponding key field must be non-empty.
     if (values.chatProvider === "codex-api" && (values.openaiApiKey ?? "").length === 0) {
       missing.push({ field: "openaiApiKey", message: "OpenAI API key is required." });
-    }
-    if (values.chatProvider === "claude-api" && (values.anthropicApiKey ?? "").length === 0) {
-      missing.push({ field: "anthropicApiKey", message: "Anthropic API key is required." });
     }
     if (values.embedProvider === "openai" && (values.openaiApiKey ?? "").length === 0) {
       missing.push({ field: "openaiApiKey", message: "OpenAI API key is required." });
@@ -1394,7 +1368,7 @@ export function wireSettingsView(input: {
         markPresetCustom();
       }
       // URL or API-key change → schedule a debounced model refresh.
-      if (key === "chatBaseUrl" || key === "openaiApiKey" || key === "anthropicApiKey") {
+      if (key === "chatBaseUrl" || key === "openaiApiKey") {
         scheduleDiscovery("chatModel");
       }
       if (key === "embedBaseUrl" || key === "openaiApiKey" || key === "geminiApiKey") {
@@ -1449,12 +1423,7 @@ export function wireSettingsView(input: {
       const providerKind = (selects.chatProvider?.value ?? "ollama") as ChatProviderKind;
       const backend = backendForChatProvider(providerKind);
       const url = inputs.chatBaseUrl?.value.trim() ?? "";
-      const apiKey =
-        backend === "anthropic"
-          ? (inputs.anthropicApiKey?.value.trim() ?? "")
-          : backend === "openai"
-            ? (inputs.openaiApiKey?.value.trim() ?? "")
-            : "";
+      const apiKey = backend === "openai" ? (inputs.openaiApiKey?.value.trim() ?? "") : "";
       return { target, backend, url, apiKey };
     }
     const providerKind = (selects.embedProvider?.value ?? "ollama") as EmbedProviderKind;
@@ -1843,7 +1812,6 @@ function snapshotProfileFromForm(root: ParentNode): ProviderProfileSettings {
     chatProvider: chat,
     embedProvider: embed,
     openaiApiKey: get("openaiApiKey"),
-    anthropicApiKey: get("anthropicApiKey"),
     geminiApiKey: get("geminiApiKey")
   };
 }

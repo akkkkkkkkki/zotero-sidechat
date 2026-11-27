@@ -21,7 +21,7 @@ import {
   saveOllamaSettingsToPrefs
 } from "./ollama-profile.js";
 
-export type ChatProviderKind = "ollama" | "codex-cli" | "claude-cli" | "codex-api" | "claude-api";
+export type ChatProviderKind = "ollama" | "codex-cli" | "codex-api";
 
 export type EmbedProviderKind = "ollama" | "openai" | "gemini";
 
@@ -34,25 +34,22 @@ export type ProviderProfileSettings = {
   readonly embedProvider: EmbedProviderKind;
   /** Per-provider API keys. Stored verbatim; empty string == "absent". */
   readonly openaiApiKey: string;
-  readonly anthropicApiKey: string;
   readonly geminiApiKey: string;
 };
 
 export const CHAT_PROVIDER_PREF = "extensions.zotero-ai-explain.chat-provider";
 export const EMBED_PROVIDER_PREF = "extensions.zotero-ai-explain.embed-provider";
 export const OPENAI_API_KEY_PREF = "extensions.zotero-ai-explain.openai-api-key";
-export const ANTHROPIC_API_KEY_PREF = "extensions.zotero-ai-explain.anthropic-api-key";
 export const GEMINI_API_KEY_PREF = "extensions.zotero-ai-explain.gemini-api-key";
 
-const CHAT_PROVIDER_KINDS: readonly ChatProviderKind[] = [
-  "ollama",
-  "codex-cli",
-  "claude-cli",
-  "codex-api",
-  "claude-api"
-];
+const CHAT_PROVIDER_KINDS: readonly ChatProviderKind[] = ["ollama", "codex-cli", "codex-api"];
 const EMBED_PROVIDER_KINDS: readonly EmbedProviderKind[] = ["ollama", "openai", "gemini"];
 
+/**
+ * Unknown or no-longer-supported saved values (e.g. a backend removed in
+ * a later release) fall back to the default `"ollama"` provider instead
+ * of failing to load the settings.
+ */
 function parseChatProvider(value: string | null): ChatProviderKind {
   if (value === null) return "ollama";
   return (CHAT_PROVIDER_KINDS as readonly string[]).includes(value)
@@ -85,7 +82,6 @@ export function createDefaultProviderProfileSettings(): ProviderProfileSettings 
     chatProvider: "ollama",
     embedProvider: "ollama",
     openaiApiKey: "",
-    anthropicApiKey: "",
     geminiApiKey: ""
   };
 }
@@ -97,14 +93,12 @@ export function loadProviderProfileSettingsFromPrefs(
   const chatProvider = parseChatProvider(readNonEmpty(prefs, CHAT_PROVIDER_PREF));
   const embedProvider = parseEmbedProvider(readNonEmpty(prefs, EMBED_PROVIDER_PREF));
   const openaiApiKey = readNonEmpty(prefs, OPENAI_API_KEY_PREF) ?? "";
-  const anthropicApiKey = readNonEmpty(prefs, ANTHROPIC_API_KEY_PREF) ?? "";
   const geminiApiKey = readNonEmpty(prefs, GEMINI_API_KEY_PREF) ?? "";
   return {
     ollama,
     chatProvider,
     embedProvider,
     openaiApiKey,
-    anthropicApiKey,
     geminiApiKey
   };
 }
@@ -120,7 +114,6 @@ export function saveProviderProfileSettingsToPrefs(
   writer.set(CHAT_PROVIDER_PREF, settings.chatProvider);
   writer.set(EMBED_PROVIDER_PREF, settings.embedProvider);
   writer.set(OPENAI_API_KEY_PREF, settings.openaiApiKey.trim());
-  writer.set(ANTHROPIC_API_KEY_PREF, settings.anthropicApiKey.trim());
   writer.set(GEMINI_API_KEY_PREF, settings.geminiApiKey.trim());
 }
 
@@ -133,11 +126,8 @@ export function chatApiKeyFor(settings: ProviderProfileSettings): string | null 
   switch (settings.chatProvider) {
     case "codex-api":
       return settings.openaiApiKey.length > 0 ? settings.openaiApiKey : null;
-    case "claude-api":
-      return settings.anthropicApiKey.length > 0 ? settings.anthropicApiKey : null;
     case "ollama":
     case "codex-cli":
-    case "claude-cli":
       return null;
   }
 }
@@ -159,7 +149,7 @@ export function embedApiKeyFor(settings: ProviderProfileSettings): string | null
  * probed with a model-list request to their canonical host instead.
  */
 export function chatProviderIsUrlBased(kind: ChatProviderKind): boolean {
-  return kind === "ollama" || kind === "codex-cli" || kind === "claude-cli";
+  return kind === "ollama" || kind === "codex-cli";
 }
 
 export function embedProviderIsUrlBased(kind: EmbedProviderKind): boolean {
@@ -177,9 +167,9 @@ export type ProviderDisclosureFields = {
  * is going. Driven by the active `chatProvider` so the label reflects
  * the real backend, not the legacy "Ollama" hardcode.
  *
- * `sendMode` is "local" only for the in-process Ollama path. Codex/Claude
- * CLI proxies hop through localhost but ultimately ship text to OpenAI/
- * Anthropic servers, so they are "remote" for the user-facing disclosure.
+ * `sendMode` is "local" only for the in-process Ollama path. The Codex
+ * CLI proxy hops through localhost but ultimately ships text to OpenAI
+ * servers, so it is "remote" for the user-facing disclosure.
  */
 export function providerProfileToDisclosure(
   settings: ProviderProfileSettings
@@ -190,11 +180,7 @@ export function providerProfileToDisclosure(
       return { displayName: "Ollama", model, sendMode: "local" };
     case "codex-cli":
       return { displayName: "Codex Proxy", model, sendMode: "remote" };
-    case "claude-cli":
-      return { displayName: "Claude Proxy", model, sendMode: "remote" };
     case "codex-api":
       return { displayName: "OpenAI", model, sendMode: "remote" };
-    case "claude-api":
-      return { displayName: "Anthropic", model, sendMode: "remote" };
   }
 }

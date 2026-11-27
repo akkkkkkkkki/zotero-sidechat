@@ -20,13 +20,7 @@ import type {
   ProviderProfileSettings
 } from "./provider-profile.js";
 
-export type PresetId =
-  | "local-ollama"
-  | "codex-proxy"
-  | "claude-proxy"
-  | "openai-direct"
-  | "anthropic-direct"
-  | "custom";
+export type PresetId = "local-ollama" | "codex-proxy" | "openai-direct" | "custom";
 
 export type PresetDescriptor = {
   readonly id: PresetId;
@@ -46,19 +40,9 @@ export const PRESET_DESCRIPTORS: readonly PresetDescriptor[] = [
     hint: "Chat through the bundled proxy + Codex CLI; embeddings on Ollama."
   },
   {
-    id: "claude-proxy",
-    label: "Claude via Proxy (uses Claude subscription)",
-    hint: "Chat through the bundled proxy + Claude CLI; embeddings on Ollama."
-  },
-  {
     id: "openai-direct",
     label: "OpenAI Direct (needs API key)",
     hint: "Direct OpenAI API for chat + embeddings. Requires an OpenAI API key."
-  },
-  {
-    id: "anthropic-direct",
-    label: "Anthropic Direct (needs API key)",
-    hint: "Direct Anthropic API for chat; embeddings on Ollama (Anthropic has no embed API)."
   },
   {
     id: "custom",
@@ -74,26 +58,21 @@ export const PRESET_DESCRIPTORS: readonly PresetDescriptor[] = [
 export const PRESET_URLS = {
   ollama: "http://localhost:11434",
   proxyCodex: "http://localhost:11400/codex",
-  proxyClaude: "http://localhost:11400/claude",
-  openai: "https://api.openai.com/v1",
-  anthropic: "https://api.anthropic.com/v1"
+  openai: "https://api.openai.com/v1"
 } as const;
 
 /**
  * Default model identifiers each preset suggests. Surfaced through the
  * preset table so a brand-new install lands on a model that exists for
- * the chosen backend (codex defaults to `gpt-5-codex`, claude defaults
- * to a current Sonnet identifier — both the proxy backends recognize
- * those names today).
+ * the chosen backend (codex defaults to `gpt-5-codex`, which the proxy
+ * backend recognizes today).
  */
 export const PRESET_MODELS = {
   ollamaChat: "gemma4:e4b",
   ollamaEmbed: "embeddinggemma",
   codex: "gpt-5-codex",
-  claude: "claude-sonnet-4-5",
   openaiChat: "gpt-4o-mini",
-  openaiEmbed: "text-embedding-3-small",
-  anthropicChat: "claude-sonnet-4-5"
+  openaiEmbed: "text-embedding-3-small"
 } as const;
 
 type PresetTemplate = {
@@ -122,14 +101,6 @@ const PRESET_TEMPLATES: Readonly<Record<Exclude<PresetId, "custom">, PresetTempl
     chatModel: PRESET_MODELS.codex,
     embeddingModel: PRESET_MODELS.ollamaEmbed
   },
-  "claude-proxy": {
-    chatProvider: "claude-cli",
-    embedProvider: "ollama",
-    chatBaseUrl: PRESET_URLS.proxyClaude,
-    embedBaseUrl: PRESET_URLS.ollama,
-    chatModel: PRESET_MODELS.claude,
-    embeddingModel: PRESET_MODELS.ollamaEmbed
-  },
   "openai-direct": {
     chatProvider: "codex-api",
     embedProvider: "openai",
@@ -137,14 +108,6 @@ const PRESET_TEMPLATES: Readonly<Record<Exclude<PresetId, "custom">, PresetTempl
     embedBaseUrl: PRESET_URLS.openai,
     chatModel: PRESET_MODELS.openaiChat,
     embeddingModel: PRESET_MODELS.openaiEmbed
-  },
-  "anthropic-direct": {
-    chatProvider: "claude-api",
-    embedProvider: "ollama",
-    chatBaseUrl: PRESET_URLS.anthropic,
-    embedBaseUrl: PRESET_URLS.ollama,
-    chatModel: PRESET_MODELS.anthropicChat,
-    embeddingModel: PRESET_MODELS.ollamaEmbed
   }
 };
 
@@ -175,7 +138,6 @@ export function applyPreset(
     chatProvider: template.chatProvider,
     embedProvider: template.embedProvider,
     openaiApiKey: current.openaiApiKey,
-    anthropicApiKey: current.anthropicApiKey,
     geminiApiKey: current.geminiApiKey
   };
 }

@@ -612,8 +612,8 @@ describe("createZoteroRuntime", () => {
  * H3 (Phase 4b codex review) — direct-API validation MUST include auth headers.
  *
  * Pre-fix, the Save handler probed `/v1/models` with just an
- * AbortSignal. Both api.openai.com and api.anthropic.com require an
- * Authorization (or x-api-key) header to return 200 — without it,
+ * AbortSignal. api.openai.com requires an Authorization header to
+ * return 200 — without it,
  * every valid key was rejected at Save time.
  *
  * After the fix, the runtime forwards the right header per provider so
@@ -665,7 +665,7 @@ describe("createZoteroRuntime direct-API validation auth headers (H3)", () => {
    * fired so callers can inspect the fetch calls.
    */
   async function openSaveWith(
-    providerKind: "codex-api" | "claude-api",
+    providerKind: "codex-api",
     apiKey: string,
     fetchImpl: RuntimeFetch
   ): Promise<void> {
@@ -720,8 +720,7 @@ describe("createZoteroRuntime direct-API validation auth headers (H3)", () => {
       chatProviderSel.value = providerKind;
       chatProviderSel.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    const keyInputName = providerKind === "codex-api" ? "openaiApiKey" : "anthropicApiKey";
-    const keyInput = document.querySelector<HTMLInputElement>(`[name="${keyInputName}"]`);
+    const keyInput = document.querySelector<HTMLInputElement>('[name="openaiApiKey"]');
     if (keyInput) {
       keyInput.value = apiKey;
     }
@@ -741,16 +740,6 @@ describe("createZoteroRuntime direct-API validation auth headers (H3)", () => {
     expect(probe).toBeDefined();
     expect(probe?.headers).toBeDefined();
     expect(probe?.headers?.Authorization).toBe("Bearer sk-openai-test");
-  });
-
-  it("H3: Anthropic chat validation sends x-api-key + anthropic-version headers", async () => {
-    const { fetch, calls } = fakeFetch();
-    await openSaveWith("claude-api", "sk-ant-test", fetch);
-    const probe = calls.find((c) => c.url === "https://api.anthropic.com/v1/models");
-    expect(probe).toBeDefined();
-    expect(probe?.headers).toBeDefined();
-    expect(probe?.headers?.["x-api-key"]).toBe("sk-ant-test");
-    expect(probe?.headers?.["anthropic-version"]).toBe("2023-06-01");
   });
 
   it("H3: a missing-key save still surfaces a clear validation error (no fetch fired)", async () => {

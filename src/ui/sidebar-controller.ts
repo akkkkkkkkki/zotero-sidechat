@@ -27,7 +27,7 @@ export function createSidebarController(deps: {
       try {
         // M5 (Phase 4b codex review): mirror popup-controller's handling
         // of in-band provider error events. Without this, any non-200
-        // direct-API error (e.g. OpenAI 401, Anthropic 429) terminates
+        // direct-API error (e.g. OpenAI 401 or 429) terminates
         // the iterator without raising, and the controller cheerfully
         // calls store.complete() — leaving the sidebar showing a blank
         // successful turn.

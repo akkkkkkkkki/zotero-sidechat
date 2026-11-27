@@ -7,21 +7,20 @@
 ## Context
 
 Pre-Phase-4 the settings dialog assumed one "Ollama profile" with one Base URL, one chat model, and
-one embedding model. Phase 4 added five chat backends (ollama, codex-cli, claude-cli,
-codex-api/OpenAI, claude-api) and three embedding backends (ollama, openai, gemini). Users typically
-want **mixed** combinations — e.g. chat through Codex CLI (their ChatGPT subscription) while keeping
-embeddings on Ollama (free, local, private). The dialog also needs a 1-click path for non-power
-users.
+one embedding model. Phase 4 added three chat backends (ollama, codex-cli, codex-api/OpenAI) and
+three embedding backends (ollama, openai, gemini). Users typically want **mixed** combinations —
+e.g. chat through Codex CLI (their ChatGPT subscription) while keeping embeddings on Ollama (free,
+local, private). The dialog also needs a 1-click path for non-power users.
 
 ## Decision
 
 Three layers, most-opinionated to least:
 
-1. **Preset dropdown** (`src/preferences/preset-profiles.ts`). Six presets — `local-ollama`,
-   `codex-proxy`, `claude-proxy`, `openai-direct`, `anthropic-direct`, `custom`. Selecting one
-   writes (chatProvider, embedProvider, chatBaseUrl, embedBaseUrl, chatModel, embeddingModel) into
-   the form via `applyPreset(id, current)`. API keys carry through unchanged. "custom" returns the
-   current snapshot as-is.
+1. **Preset dropdown** (`src/preferences/preset-profiles.ts`). Four presets — `local-ollama`,
+   `codex-proxy`, `openai-direct`, `custom`. Selecting one writes (chatProvider, embedProvider,
+   chatBaseUrl, embedBaseUrl, chatModel, embeddingModel) into the form via
+   `applyPreset(id, current)`. API keys carry through unchanged. "custom" returns the current
+   snapshot as-is.
 
 2. **Independent chat / embed selectors** (`src/preferences/provider-profile.ts`). Stored under
    separate prefs (`CHAT_PROVIDER_PREF`, `EMBED_PROVIDER_PREF`). The dialog renders each in its own
@@ -29,8 +28,8 @@ Three layers, most-opinionated to least:
    field flips the dropdown back to "custom" so it never silently misrepresents the live values.
 
 3. **Per-provider API keys** stored verbatim under the Zotero pref tree (`openai-api-key`,
-   `anthropic-api-key`, `gemini-api-key`). The dialog surfaces a privacy warning. `chatApiKeyFor` /
-   `embedApiKeyFor` resolve the right key for the selected provider.
+   `gemini-api-key`). The dialog surfaces a privacy warning. `chatApiKeyFor` / `embedApiKeyFor`
+   resolve the right key for the selected provider.
 
 `detectPreset(snapshot)` reverse-lookups which preset matches a snapshot exactly so the first paint
 of the dialog accurately reflects on-disk state.
@@ -49,8 +48,8 @@ of the dialog accurately reflects on-disk state.
   right provider; Save refuses to persist invalid values and flashes "Save failed".
 - **Live model discovery is per-backend.** `model-discovery.ts` exposes
   `discoverModels({backend, url, apiKey, fetch})` with per-backend endpoints (Ollama `/api/tags`,
-  OpenAI `/v1/models`, Anthropic `/v1/models`, Gemini `/v1beta/models`, proxy `/api/tags`). Probed
-  on mount, on URL/key change (debounced 500 ms), on provider change, and on Refresh.
+  OpenAI `/v1/models`, Gemini `/v1beta/models`, proxy `/api/tags`). Probed on mount, on URL/key
+  change (debounced 500 ms), on provider change, and on Refresh.
 
 ## Alternatives considered
 

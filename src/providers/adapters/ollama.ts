@@ -239,7 +239,7 @@ export function createOllamaProvider(deps: {
           // H2 (Phase 4b codex review): proxy/CLI backends emit terminal
           // error chunks as HTTP 200 NDJSON with `{error, done, done_reason}`
           // — Ollama upstream doesn't do this, but the local llm-proxy
-          // wraps Codex/Claude stderr into this shape (see
+          // wraps Codex stderr into this shape (see
           // scripts/llm-proxy/server.mjs:142-151). Without this check
           // the parser silently drops the line and we emit message_end,
           // resurfacing BUG-AC8-1 for proxy failures.

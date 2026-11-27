@@ -93,8 +93,8 @@ type Spawned = {
 
 async function startProxy(): Promise<Spawned> {
   const port = await pickFreePort();
-  // Stripped PATH so the child can't fall back to a real codex / claude
-  // / ollama on the host machine. We only test the entry block, not the
+  // Stripped PATH so the child can't fall back to a real codex / ollama
+  // on the host machine. We only test the entry block, not the
   // backend routes — no env beyond port is needed.
   const child = spawn(process.execPath, [SERVER_SCRIPT], {
     env: {

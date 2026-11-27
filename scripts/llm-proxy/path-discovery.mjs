@@ -103,7 +103,7 @@ function isExecutablePosix(path) {
  * Ubuntu's `snap install <pkg>` symlink prefix (default since 20.04);
  * `/home/linuxbrew/.linuxbrew/bin` and `${HOME}/.linuxbrew/bin` catch
  * system + per-user Linuxbrew installs (where the user installed codex
- * / claude / node via `brew install` on Linux).
+ * / node via `brew install` on Linux).
  */
 export const FALLBACK_PATH_ENTRIES = Object.freeze([
   "/opt/homebrew/bin",
@@ -311,8 +311,8 @@ export function mergePathEntries(currentPath, additions, opts = {}) {
 
 /**
  * Best-effort enrich `process.env.PATH` with login-shell entries so the
- * proxy's downstream `spawn('codex')` / `spawn('claude')` find binaries
- * the GUI-app PATH doesn't include. Idempotent: calling twice in a row
+ * proxy's downstream `spawn('codex')` finds binaries the GUI-app PATH
+ * doesn't include. Idempotent: calling twice in a row
  * adds nothing the second time.
  *
  * Always resolves; never throws. The returned diagnostic is suitable

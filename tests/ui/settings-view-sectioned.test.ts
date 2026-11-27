@@ -17,7 +17,6 @@ function profile(): ProviderProfileSettings {
     chatProvider: "ollama",
     embedProvider: "ollama",
     openaiApiKey: "",
-    anthropicApiKey: "",
     geminiApiKey: ""
   };
 }
@@ -185,7 +184,6 @@ describe("settings dialog — preset dropdown (Fix 1)", () => {
         chatProvider: "codex-api",
         embedProvider: "openai",
         openaiApiKey: "",
-        anthropicApiKey: "",
         geminiApiKey: ""
       }
     });

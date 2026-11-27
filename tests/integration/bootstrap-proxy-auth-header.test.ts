@@ -4,7 +4,7 @@
  *
  * The original bug: a raw `startsWith("http://127.0.0.1:<port>")`
  * silently dropped the bearer header for the `http://localhost:<port>`
- * form the Codex Proxy / Claude Proxy presets ship. Both presets shipped
+ * form the Codex Proxy preset ships. The preset shipped
  * with `localhost`-form URLs; the proxy server's allowed-hosts Set
  * accepts both `127.0.0.1` AND `localhost`, but the plugin-side closure
  * accepted only the former, so every proxy-preset user saw a 401
@@ -39,15 +39,6 @@ describe("buildProxyAuthHeader — host/port policy", () => {
     // before the fix this returned undefined and the user saw 401.
     const header = buildProxyAuthHeader({
       requestBaseUrl: "http://localhost:11400/codex",
-      token: TOKEN,
-      proxyPort: PROXY_PORT
-    });
-    expect(header).toEqual({ Authorization: `Bearer ${TOKEN}` });
-  });
-
-  it("returns the bearer header for the Claude Proxy preset URL", () => {
-    const header = buildProxyAuthHeader({
-      requestBaseUrl: "http://localhost:11400/claude",
       token: TOKEN,
       proxyPort: PROXY_PORT
     });
@@ -102,7 +93,7 @@ describe("buildProxyAuthHeader — host/port policy", () => {
     expect(header).toBeUndefined();
   });
 
-  it("returns undefined for a remote API URL (OpenAI, Anthropic) at a different host", () => {
+  it("returns undefined for a remote API URL (OpenAI, Gemini) at a different host", () => {
     // Belt-and-suspenders: a direct-API URL must NEVER get the proxy
     // bearer leaked into its headers.
     expect(
@@ -114,7 +105,7 @@ describe("buildProxyAuthHeader — host/port policy", () => {
     ).toBeUndefined();
     expect(
       buildProxyAuthHeader({
-        requestBaseUrl: "https://api.anthropic.com/v1",
+        requestBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
         token: TOKEN,
         proxyPort: PROXY_PORT
       })

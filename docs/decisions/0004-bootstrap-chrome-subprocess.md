@@ -56,8 +56,7 @@ can use a fake without a chrome environment.
 
 - **Run from the user's terminal.** Pre-Phase-4 development mode. Hostile for the shipped product.
 - **Bundle Node binaries in the XPI.** ~40 MB per platform, per-OS XPIs, CVE tracking burden.
-- **Native MCP server in the plugin bundle (no subprocess).** Re-implement codex/claude/ollama
-  backends in TypeScript without subprocess primitives. ADR 0001 covers why a sibling process is
-  preferable.
+- **Native MCP server in the plugin bundle (no subprocess).** Re-implement codex/ollama backends in
+  TypeScript without subprocess primitives. ADR 0001 covers why a sibling process is preferable.
 - **Lazy-spawn on first request.** First request would block on ~500 ms spawn + readiness probe;
   explicit Start gives the user agency over when the resource is held.

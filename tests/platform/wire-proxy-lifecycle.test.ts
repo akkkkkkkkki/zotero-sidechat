@@ -256,8 +256,7 @@ describe("wireProxyLifecycle start/stop", () => {
     const sub = fakeSubprocess();
     const diagnosticsBody = {
       binaries: {
-        codex: { path: "/opt/homebrew/bin/codex" },
-        claude: { path: null, searchedCount: 2 }
+        codex: { path: "/opt/homebrew/bin/codex" }
       },
       path: {
         enrichment: { source: "shell", shellUsed: "/bin/zsh", addedCount: 1 }
@@ -344,8 +343,7 @@ describe("wireProxyLifecycle start/stop", () => {
     // Now resolve the stale body. The generation guard MUST drop it.
     resolveJsonRef.fn?.({
       binaries: {
-        codex: { path: "/dead/codex" },
-        claude: { path: null, searchedCount: 0 }
+        codex: { path: "/dead/codex" }
       },
       path: { enrichment: null }
     });
@@ -366,8 +364,7 @@ describe("wireProxyLifecycle start/stop", () => {
           json: () =>
             Promise.resolve({
               binaries: {
-                codex: { path: "/old/codex" },
-                claude: { path: null, searchedCount: 0 }
+                codex: { path: "/old/codex" }
               },
               path: { enrichment: null }
             })
@@ -431,8 +428,8 @@ describe("wireProxyLifecycle config-read consent (Bug B)", () => {
   });
 
   it("AC-21: defaults to passing LLM_PROXY_CONFIG_READ=allow when the pref is missing", async () => {
-    // AC-21 flipped the consent default to allow so the codex / claude
-    // dropdowns serve the user's REAL configured models out of the
+    // AC-21 flipped the consent default to allow so the codex
+    // dropdown serves the user's REAL configured models out of the
     // box. Users opt OUT by setting the pref to "never".
     const sub = fakeSubprocess();
     const wired = wireProxyLifecycle({
@@ -720,7 +717,7 @@ describe("wireProxyLifecycle proxy-auth wiring", () => {
 
   // -------------------------------------------------------------------
   // C6 (diagnostics auth header): after this patch `/api/diagnostics` is
-  // bearer-gated on the proxy side (it leaks codex/claude binary paths).
+  // bearer-gated on the proxy side (it leaks codex binary paths).
   // The plugin's own diagnosticsFetch MUST therefore include the bearer
   // header it minted at spawn time, or it would 401 against its own
   // child. Asserted by capturing the init object the fetch was called
@@ -740,8 +737,7 @@ describe("wireProxyLifecycle proxy-auth wiring", () => {
         json: () =>
           Promise.resolve({
             binaries: {
-              codex: { path: "/usr/bin/codex" },
-              claude: { path: null, searchedCount: 0 }
+              codex: { path: "/usr/bin/codex" }
             },
             path: { enrichment: null }
           })

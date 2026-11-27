@@ -404,7 +404,7 @@ describe("bootstrap proxy + embed-url wiring", () => {
 
   it("auto-starts when the autostart pref is absent (opt-out default)", async () => {
     // The autostart pref now defaults to ON: a fresh install spawns
-    // the proxy immediately so the codex/claude presets work without
+    // the proxy immediately so the codex preset works without
     // an explicit Start click. Users opt OUT by toggling the
     // "Start on Zotero launch" checkbox in settings.
     rig.prefs.delete("extensions.zotero-ai-explain.proxy-autostart");

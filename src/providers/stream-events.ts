@@ -54,7 +54,7 @@ export function isRecord(value: unknown): value is Readonly<Record<string, unkno
  * `ReadableStream`, yielding one parsed JSON payload per `data:` line
  * as it arrives.
  *
- * Why this exists: the OpenAI and Anthropic chat adapters used to
+ * Why this exists: the direct-API chat adapters used to
  * buffer the entire response via `await response.text()` before
  * parsing, which (a) defeated streaming (the user saw the answer all
  * at once, not as the model produced it) and (b) weakened abort

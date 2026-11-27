@@ -102,7 +102,6 @@ graph TD
     Conversation --> ProviderRegistry[Provider Registry]
     ProviderRegistry --> OpenAI[OpenAI Responses Adapter]
     ProviderRegistry --> Compatible[OpenAI-Compatible Adapter]
-    ProviderRegistry --> Anthropic[Anthropic Adapter]
     ProviderRegistry --> Gemini[Gemini Adapter]
     ProviderRegistry --> Custom[Custom HTTP Adapter]
     ProviderRegistry --> AgentBridge[Local Agent Bridge Adapter]
@@ -140,12 +139,11 @@ The first implementation should include these adapter families:
 - **OpenAI native:** Use the Responses API for current OpenAI models and streaming behavior.
 - **OpenAI-compatible:** Support `/v1/chat/completions` style endpoints used by Ollama, LM Studio,
   vLLM, OpenRouter, Together, DeepSeek-compatible providers, and similar services.
-- **Anthropic native:** Support Anthropic's Messages-style API.
 - **Gemini native:** Support Gemini's native generate-content/streaming API.
 - **Custom HTTP:** Advanced adapter profile where a user can configure endpoint, headers, request
   mapping, and response streaming mode within constrained safe templates.
-- **Local agent bridge:** Experimental adapter for explicitly configured local Codex/Claude
-  Code-style bridge servers. This is opt-in and disabled by default.
+- **Local agent bridge:** Experimental adapter for explicitly configured local Codex-style
+  bridge servers. This is opt-in and disabled by default.
 
 Provider adapters must normalize output into common events:
 
@@ -223,7 +221,7 @@ on Zotero internals.
 - AC-4: The conversation can move from popup to sidebar without losing selected quote, source
   metadata, provider, or prior messages.
 - AC-5: The sidebar supports follow-up chat against the same conversation.
-- AC-6: Provider profiles support OpenAI native, OpenAI-compatible, Anthropic, Gemini, custom HTTP,
+- AC-6: Provider profiles support OpenAI native, OpenAI-compatible, Gemini, custom HTTP,
   and opt-in local agent bridge adapters.
 - AC-7: Secrets are resolved through secure storage or explicit external references and are redacted
   from logs/errors.
@@ -243,7 +241,7 @@ on Zotero internals.
   integration tests?
 - Should the first package include all provider adapters enabled in UI, or should less common
   adapters remain hidden behind an advanced setting until tested?
-- What local bridge protocol should be used for Codex/Claude Code-style servers: OpenAI-compatible
+- What local bridge protocol should be used for Codex-style servers: OpenAI-compatible
   HTTP, MCP, or a plugin-specific bridge contract?
 
 ## Spec Self-Review

@@ -32,7 +32,6 @@ import {
   providerProfileToDisclosure,
   type ProviderProfileSettings
 } from "./preferences/provider-profile.js";
-import { createClaudeApiProvider } from "./providers/adapters/claude-api.js";
 import {
   GEMINI_EMBED_DIMENSIONS,
   createGeminiEmbedProvider
@@ -382,7 +381,7 @@ function describeDisclosureFor(readProviderProfile: () => ProviderProfileSetting
  * The previous implementation matched a literal `http://127.0.0.1:<port>`
  * prefix via `startsWith`, which silently dropped the header for the
  * `localhost` form the proxy presets write. That caused the user-visible
- * "missing bearer" 401 on the Codex/Claude Proxy presets.
+ * "missing bearer" 401 on the Codex Proxy preset.
  */
 export function buildProxyAuthHeader(input: {
   readonly requestBaseUrl: string;
@@ -677,8 +676,8 @@ async function maybeRunOnboarding(deps: {
   readonly prefs: StringPrefReader;
   readonly prefsWriter: StringPrefWriter;
   /**
-   * Optional bundled-proxy bearer accessor. A user who picked a Codex/
-   * Claude Proxy preset has `settings.baseUrl` pointing at
+   * Optional bundled-proxy bearer accessor. A user who picked the Codex
+   * Proxy preset has `settings.baseUrl` pointing at
    * `http://localhost:11400/codex` (applyPreset writes baseUrl ===
    * chatBaseUrl), and the proxy enforces bearer auth on `/api/tags`.
    * Without this the first-run probe always reported `ollama-missing`
@@ -1159,8 +1158,8 @@ function makeChromeReadTextFile(zotero: ZoteroGlobal): (path: string) => string 
  * ModelProvider drives the popup + sidebar streamChat path. For
  * URL-based providers (Ollama / proxy-routed CLI providers) we reuse
  * `createOllamaProvider` because the proxy uses Ollama's wire format
- * for forwarding; for direct-API providers we build the OpenAI / Claude
- * adapters with a getApiKey closure that reads the latest pref each
+ * for forwarding; for direct-API providers we build the OpenAI
+ * adapter with a getApiKey closure that reads the latest pref each
  * call (so a save-then-chat flow uses the new key without a restart).
  */
 function buildChatProvider(deps: {
@@ -1173,7 +1172,6 @@ function buildChatProvider(deps: {
   switch (providerProfile.chatProvider) {
     case "ollama":
     case "codex-cli":
-    case "claude-cli":
       // The proxy speaks Ollama's wire format so the CLI providers
       // route through the same adapter; the user's `chatBaseUrl` field
       // points at the proxy when needed.
@@ -1184,14 +1182,6 @@ function buildChatProvider(deps: {
         getApiKey: () => {
           const latest = readProviderProfile();
           return latest.openaiApiKey.length > 0 ? latest.openaiApiKey : null;
-        }
-      });
-    case "claude-api":
-      return createClaudeApiProvider({
-        fetch: fetchFn,
-        getApiKey: () => {
-          const latest = readProviderProfile();
-          return latest.anthropicApiKey.length > 0 ? latest.anthropicApiKey : null;
         }
       });
   }
@@ -1265,7 +1255,7 @@ export async function startup(context: ZoteroBootstrapContext): Promise<void> {
   // RIGHT NOW. Previously a startup snapshot was bound in and never
   // refreshed, so a preset change after launch left the request hitting
   // the old endpoint even after the disclosure was fixed (Bug A1/A2).
-  // Cross-family swaps (ollama ↔ claude-api) still need a restart
+  // Cross-family swaps (ollama ↔ codex-api) still need a restart
   // because the chat adapter is built once at startup.
   const getProfile = (): ProviderProfile => ollamaSettingsToProfile(loadOllamaSettings(zotero));
   const store = createConversationStore();
@@ -1324,7 +1314,7 @@ export async function startup(context: ZoteroBootstrapContext): Promise<void> {
   const registry = createProviderRegistry([ollamaProvider]);
   // Resolve the prior single-chat-provider for the popup / sidebar
   // entry points. Direct-API providers replace `provider` with the
-  // OpenAI/Claude adapter; URL-based providers continue to use the
+  // OpenAI adapter; URL-based providers continue to use the
   // ollama adapter (which is what the proxy expects on the wire).
   const fetchForAdapters = boundFetch as unknown as (
     input: string,
@@ -1591,7 +1581,7 @@ export async function startup(context: ZoteroBootstrapContext): Promise<void> {
     // button URL probe AND the live model-discovery dropdown attach
     // `Authorization: Bearer <token>` when targeting the bundled
     // proxy. Without this, the settings dialog 401s the user out of
-    // the Codex / Claude Proxy presets at validate-and-save time and
+    // the Codex Proxy preset at validate-and-save time and
     // at "list models" refresh time.
     getProxyAuthHeader,
     onProviderProfileChange: (next) => {

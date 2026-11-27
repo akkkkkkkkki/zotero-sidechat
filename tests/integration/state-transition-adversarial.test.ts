@@ -23,7 +23,7 @@
  * Coverage:
  *
  *   - Bug A1+A2: popup label updates when chatProvider changes; never
- *     shows "Ollama" when codex/claude is active; never shows the
+ *     shows "Ollama" when codex is active; never shows the
  *     onboarding-default model when the user has saved a different one.
  *   - Bug B1: proxy lifecycle skips spawn when /api/tags is already
  *     responding on the port; snapshot reflects externallyManaged.
@@ -52,7 +52,6 @@ import {
 } from "../../src/platform/proxy-lifecycle.js";
 import { wireProxyLifecycle } from "../../src/platform/wire-proxy-lifecycle.js";
 import { describeCodexFailure } from "../../scripts/llm-proxy/backends/codex.mjs";
-import { describeClaudeFailure } from "../../scripts/llm-proxy/backends/claude.mjs";
 import { enrichEnvironmentPath, findBinary } from "../../scripts/llm-proxy/path-discovery.mjs";
 import { renderSettingsView, updateProxyStatus } from "../../src/ui/settings-view.js";
 import type { StringPrefReader, StringPrefWriter } from "../../src/preferences/ollama-profile.js";
@@ -165,12 +164,10 @@ describe("popup label tracks active chat provider through the real pref path (Bu
 
   it("toggling preset across every chatProvider kind never leaks Ollama into a non-ollama label", () => {
     const { reader, writer } = memPrefs();
-    const presets = ["codex-proxy", "claude-proxy", "openai-direct", "anthropic-direct"] as const;
+    const presets = ["codex-proxy", "openai-direct"] as const;
     const expectedDisplay: Record<(typeof presets)[number], string> = {
       "codex-proxy": "Codex Proxy",
-      "claude-proxy": "Claude Proxy",
-      "openai-direct": "OpenAI",
-      "anthropic-direct": "Anthropic"
+      "openai-direct": "OpenAI"
     };
     for (const preset of presets) {
       saveProviderProfileSettingsToPrefs(
@@ -302,7 +299,7 @@ describe("orphan proxy on :PORT skips spawn and surfaces in the UI (Bug B1)", ()
 // Bug B2 — codex CLI failure surfaces an actionable message, not -1
 // ---------------------------------------------------------------------------
 
-describe("codex/claude spawn failure is reported with an actionable message (Bug B2)", () => {
+describe("codex spawn failure is reported with an actionable message (Bug B2)", () => {
   it("ENOENT becomes a helpful install / PROXY_CODEX_BIN message", () => {
     // The pre-fix behavior surfaced "codex exited with code -1" with
     // no further detail. The new code path through describeCodexFailure
@@ -318,18 +315,6 @@ describe("codex/claude spawn failure is reported with an actionable message (Bug
     // Crucial: the message must NOT contain the misleading "exited
     // with code -1" wording that originally confused the user.
     expect(detail).not.toMatch(/exited with code -1/u);
-  });
-
-  it("claude CLI ENOENT mirrors the same shape (no cross-CLI confusion)", () => {
-    const detail = describeClaudeFailure({
-      spawnError: Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" }),
-      stderr: "",
-      exitCode: -1,
-      claudeCommand: "claude"
-    });
-    expect(detail).toMatch(/claude CLI not found/u);
-    expect(detail).toMatch(/PROXY_CLAUDE_BIN/u);
-    expect(detail).not.toContain("codex"); // never leak the wrong CLI name
   });
 
   it("with stderr present, the message reports what codex actually printed (not the ENOENT path)", () => {
@@ -408,12 +393,11 @@ describe("PATH discovery rescues the Zotero GUI-app PATH (Bug B2)", () => {
 // ---------------------------------------------------------------------------
 
 describe("/api/diagnostics flows through wire-proxy-lifecycle into the settings UI (Bug B2)", () => {
-  it("a 'codex missing, claude found' diagnostics payload paints both binary rows correctly", async () => {
+  it("a 'codex missing' diagnostics payload paints the binary row correctly", async () => {
     const sub = recordingSubprocess();
     const diagnosticsBody = {
       binaries: {
-        codex: { path: null, searchedCount: 2 },
-        claude: { path: "/opt/homebrew/bin/claude" }
+        codex: { path: null, searchedCount: 2 }
       },
       path: {
         enrichment: {
@@ -462,13 +446,11 @@ describe("/api/diagnostics flows through wire-proxy-lifecycle into the settings 
       }
     });
     const codexRow = view.querySelector<HTMLElement>('[data-role="proxy-binary-codex"]');
-    const claudeRow = view.querySelector<HTMLElement>('[data-role="proxy-binary-claude"]');
     const pathRow = view.querySelector<HTMLElement>('[data-role="proxy-path-source"]');
     expect(codexRow?.dataset.found).toBe("false");
     expect(codexRow?.textContent).toMatch(/not found/u);
     expect(codexRow?.textContent).toContain("PROXY_CODEX_BIN");
-    expect(claudeRow?.dataset.found).toBe("true");
-    expect(claudeRow?.textContent).toContain("/opt/homebrew/bin/claude");
+    expect(view.querySelectorAll('[data-role^="proxy-binary-"]')).toHaveLength(1);
     expect(pathRow?.textContent).toContain("/bin/zsh");
   });
 
@@ -493,8 +475,7 @@ describe("/api/diagnostics flows through wire-proxy-lifecycle into the settings 
         serverScriptPath: "/abs/server.mjs",
         diagnostics: {
           binaries: {
-            codex: { path: null, searchedCount: 1 },
-            claude: { path: null, searchedCount: 1 }
+            codex: { path: null, searchedCount: 1 }
           },
           path: { enrichment: null }
         }
@@ -508,8 +489,7 @@ describe("/api/diagnostics flows through wire-proxy-lifecycle into the settings 
       port: 11400,
       diagnostics: {
         binaries: {
-          codex: { path: "/custom/codex" },
-          claude: { path: null, searchedCount: 1 }
+          codex: { path: "/custom/codex" }
         },
         path: { enrichment: null }
       }
@@ -540,8 +520,7 @@ describe("/api/diagnostics flows through wire-proxy-lifecycle into the settings 
         serverScriptPath: "/abs/server.mjs",
         diagnostics: {
           binaries: {
-            codex: { path: "/opt/homebrew/bin/codex" },
-            claude: { path: "/opt/homebrew/bin/claude" }
+            codex: { path: "/opt/homebrew/bin/codex" }
           },
           path: { enrichment: null }
         }

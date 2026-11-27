@@ -296,7 +296,7 @@ describe("settings save flow (integration)", () => {
   });
 
   it("threads getProxyAuthHeader into the Save-button URL probe (proxy preset)", async () => {
-    // Regression: clicking Save with a Codex/Claude Proxy URL surfaced
+    // Regression: clicking Save with a Codex Proxy URL surfaced
     // "Server responded 401 for /api/tags" because the runtime's
     // `probeOneUrl` never attached the proxy bearer. With the closure
     // threaded through, the GET reaches `/api/tags` with the bearer

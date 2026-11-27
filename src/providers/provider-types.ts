@@ -6,7 +6,6 @@ export type ProviderKind =
   | "ollama"
   | "openai-responses"
   | "openai-compatible"
-  | "anthropic"
   | "gemini"
   | "custom-http"
   | "local-agent-bridge";

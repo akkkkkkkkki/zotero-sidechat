@@ -6,15 +6,15 @@
 
 ## Context
 
-Phase 4 needed to let users plug in their existing ChatGPT or Claude subscriptions without holding
-raw API keys and without writing a full chat adapter per subprocess CLI. Each subscription ships a
-command-line tool (`codex`, `claude`) that handles auth, model selection, and session resume — but
-neither speaks an HTTP wire protocol the plugin's existing `OllamaProvider` can talk to.
+Phase 4 needed to let users plug in their existing ChatGPT subscription without holding raw API keys
+and without writing a dedicated chat adapter for a subprocess CLI. The subscription ships a
+command-line tool (`codex`) that handles auth, model selection, and session resume — but it does not
+speak an HTTP wire protocol the plugin's existing `OllamaProvider` can talk to.
 
 ## Decision
 
 Ship a small Node HTTP service (`scripts/llm-proxy/server.mjs`) that exposes the **Ollama
-`/api/chat` wire protocol on the front side** and routes to one of three backends:
+`/api/chat` wire protocol on the front side** and routes to one of two backends:
 
 - `POST /codex/api/chat` — `codex mcp-server -c mcp_servers={}` driven by a three-frame JSON-RPC
   handshake (`initialize` → `notifications/initialized` → `tools/call codex` for first turns;
@@ -24,35 +24,27 @@ Ship a small Node HTTP service (`scripts/llm-proxy/server.mjs`) that exposes the
   since the proxy uses `codex mcp-server` purely as a streaming chat backend. The MCP server is the
   only Codex subcommand that streams per-token; `codex exec --json` emits a single terminal envelope
   at the end of the turn and was rejected for that reason.
-- `POST /claude/api/chat` —
-  `claude -p --output-format stream-json --verbose --include-partial-messages --allowedTools "" -`.
-  The stream-json output format emits per-chunk `content_block_delta` text frames every ~300-500 ms;
-  `--verbose` is mandatory for stream-json and `--include-partial-messages` is what enables the
-  per-chunk deltas. The empty `--allowedTools` allowlist hard-disables every Claude Code tool so the
-  CLI behaves as a pure chat model. Multi-turn via `claude --resume <ID>`.
 - `POST /ollama/api/chat` — passthrough to a real Ollama daemon.
 
 Multi-turn correlation is in the proxy: the SHA-256 of the first user message in `messages[]`
 (truncated to 16 hex chars) becomes the conversation key; the proxy stores the backend's
 conversation id under that key in memory (the Codex `threadId` from `tools/call`'s
-`result.structuredContent`, or the Claude `session_id` from the stream-json `result` envelope).
-Restarting the proxy drops all resume state — matching the plugin's "each popup is a fresh
-conversation" behaviour. The plugin's `OllamaProvider` needs zero changes; an Ollama profile's Base
-URL is set to `.../codex`, `.../claude`, or `.../ollama`.
+`result.structuredContent`). Restarting the proxy drops all resume state — matching the plugin's
+"each popup is a fresh conversation" behaviour. The plugin's `OllamaProvider` needs zero changes; an
+Ollama profile's Base URL is set to `.../codex` or `.../ollama`.
 
 ## Consequences
 
-- **Plugin code stays untouched.** All three backends share one provider adapter and one wire
-  format. Adding a fourth backend means one `backends/<name>.mjs` module and one route.
+- **Plugin code stays untouched.** Both backends share one provider adapter and one wire format.
+  Adding another backend means one `backends/<name>.mjs` module and one route.
 - **Errors surface honestly.** Every backend emits a terminal NDJSON chunk with `done: true`. On
   failure, `done_reason: "error"` plus an `error` field — never a silent empty completion. This is
   the BUG-AC8-1 contract (`tests/scripts/llm-proxy.test.ts:711`).
 - **No new npm dependencies.** Pure Node built-ins only, so the proxy can be bundled into the XPI.
-- **Auth lives in the CLI.** The proxy never sees API keys for codex or claude; the user runs
-  `codex login` / `claude login` once.
-- **Embedding asymmetry.** Codex and Claude have no embeddings; those `/api/embed` routes
-  return 501. The preset dropdown pairs each chat-only backend with an embed backend (Ollama by
-  default).
+- **Auth lives in the CLI.** The proxy never sees API keys for codex; the user runs `codex login`
+  once.
+- **Embedding asymmetry.** Codex has no embeddings; its `/api/embed` route returns 501. The preset
+  dropdown pairs each chat-only backend with an embed backend (Ollama by default).
 
 ## Alternatives considered
 
@@ -69,11 +61,10 @@ URL is set to `.../codex`, `.../claude`, or `.../ollama`.
 
 ## Addendum — 2026-05-24: Subprocess isolation
 
-Both CLIs load extensive user developer configuration by default (`~/.codex/AGENTS.md`,
-`~/.claude/CLAUDE.md`, settings layers, MCP sidecars, custom skills, slash commands). Any of these
-can warp Zotero responses — e.g. a user "act as a senior code reviewer" CLAUDE.md instruction
-reframes every popup explanation. The proxy now isolates each CLI from that configuration at spawn
-time.
+The Codex CLI loads extensive user developer configuration by default (`~/.codex/AGENTS.md`,
+`config.toml`, MCP sidecars, custom skills). Any of these can warp Zotero responses — e.g. a user
+"act as a senior code reviewer" AGENTS.md instruction reframes every popup explanation. The proxy
+now isolates the CLI from that configuration at spawn time.
 
 **Codex.** Each backend instance lazily creates `/tmp/zotero-ai-codex-*` via `mkdtemp` and
 best-effort copies `~/.codex/auth.json` into it (silently skipped on `ENOENT`). `codex mcp-server`
@@ -82,26 +73,11 @@ reflected in the `tools/call codex` arguments' `cwd` field). Pointing both `HOME
 at a fresh empty directory neutralises `AGENTS.md`, `config.toml`, and per-project skills lookup;
 copying `auth.json` preserves the user's ChatGPT OAuth.
 
-**Claude.** Each backend instance lazily creates `/tmp/zotero-ai-claude-*`. `claude -p …` is spawned
-with `cwd = <tmpdir>` plus four argv flags: `--setting-sources user` (restricts to the user-global
-settings layer), `--strict-mcp-config` (refuses to load MCP sidecars from settings),
-`--disable-slash-commands` (turns off slash dispatch entirely), and
-`--system-prompt <NEUTRAL_PREFACE>` (replaces the user's default system prompt). `HOME` is
-**deliberately not overridden** because subscription auth resolves through the OS keychain via
-`$HOME`-scoped paths; overriding it would break authentication.
-
-**Accepted limitations.** Two pollution sources remain:
-
-- _Bundled codex `.system` skills._ Codex ships five baked-in skills (imagegen, openai-docs,
-  plugin-creator, skill-creator, skill-installer) compiled into the binary that environment
-  isolation cannot suppress.
-- _Claude SessionStart hooks._ The four isolation flags do not block SessionStart hooks from firing;
-  the neutral `--system-prompt` is the bias against the model treating any resulting output as
-  instructions.
-
-Both are acceptable because the residual surface is narrow relative to the unisolated state, and
-plugging them would require either upstream changes to the CLIs or chrome-side spawning (which the
-original decision rejected on blast-radius grounds).
+**Accepted limitation.** Codex ships five baked-in `.system` skills (imagegen, openai-docs,
+plugin-creator, skill-creator, skill-installer) compiled into the binary that environment isolation
+cannot suppress. This is acceptable because the residual surface is narrow relative to the
+unisolated state, and plugging it would require either upstream changes to the CLI or chrome-side
+spawning (which the original decision rejected on blast-radius grounds).
 
 ## Addendum — 2026-05-24: Proxy authentication
 
@@ -151,11 +127,11 @@ The plugin-side wiring exposes a shared `buildProxyAuthHeader(baseUrl)` helper (
 header only when the hostname is either `127.0.0.1` or `localhost` at the running proxy's configured
 port. All four chrome-side callers consult it — the ollama chat/embed adapter, the settings-dialog
 model-list `discoverModels`, the Save-button `probeOneUrl` validation, and the first-run
-`probeOllamaForOnboarding` probe — so a user who picked the Codex/Claude Proxy preset (which seeds
-the base URL as `http://localhost:11400/codex` or `…/claude`) authenticates cleanly without the
-plugin requiring the URL be hand-edited to `127.0.0.1`. Legacy callers, real-Ollama-daemon paths,
-and tests that omit the dep remain backward-compatible — no Authorization header is sent. The
-lifecycle's `diagnosticsFetch` threads the same bearer into the `/api/diagnostics` probe.
+`probeOllamaForOnboarding` probe — so a user who picked the Codex Proxy preset (which seeds the base
+URL as `http://localhost:11400/codex`) authenticates cleanly without the plugin requiring the URL be
+hand-edited to `127.0.0.1`. Legacy callers, real-Ollama-daemon paths, and tests that omit the dep
+remain backward-compatible — no Authorization header is sent. The lifecycle's `diagnosticsFetch`
+threads the same bearer into the `/api/diagnostics` probe.
 
 ## Addendum — 2026-05-26: Parent-death self-shutdown
 

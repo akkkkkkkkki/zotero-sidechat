@@ -3,15 +3,6 @@ import { Readable, Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  buildClaudeArgs,
-  CLAUDE_ISOLATION_SYSTEM_PROMPT,
-  createClaudeBackend,
-  describeClaudeFailure,
-  extractDeltaText as extractClaudeDeltaText,
-  extractModelsFromClaudeConfig,
-  readDiscoveredClaudeModels
-} from "../../scripts/llm-proxy/backends/claude.mjs";
-import {
   createCodexBackend,
   describeCodexFailure,
   extractDeltaText,
@@ -1309,585 +1300,11 @@ describe("llm-proxy / lifecycle", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Claude Code CLI backend
-// ---------------------------------------------------------------------------
-
-describe("llm-proxy / claude backend", () => {
-  it('first turn spawns `claude -p --output-format stream-json --verbose --include-partial-messages --allowedTools ""` and parses session_id', async () => {
-    const recorder = makeSpawnRecorder([
-      {
-        stdoutLines: [
-          JSON.stringify({
-            type: "result",
-            session_id: "11111111-2222-3333-4444-555555555555",
-            result: "hello from claude"
-          })
-        ]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn: recorder.spawn });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { status, text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "say hi" }],
-        stream: false
-      });
-      expect(status).toBe(200);
-      const parsed = JSON.parse(text) as {
-        message: { content: string };
-        done: boolean;
-        done_reason: string;
-      };
-      expect(parsed.message.content).toBe("hello from claude");
-      expect(parsed.done).toBe(true);
-      expect(parsed.done_reason).toBe("stop");
-      // Wait one tick so the recorder captures the spawn call.
-      await new Promise((r) => setImmediate(r));
-      expect(recorder.calls.length).toBe(1);
-      const args = recorder.calls[0]?.args ?? [];
-      // Must use print mode and stream-json output. `--verbose` and
-      // `--include-partial-messages` are mandatory for the per-token
-      // content_block_delta frames that drive streaming. `--resume` must
-      // NOT appear on the first turn (no session_id known yet).
-      expect(args).toContain("-p");
-      expect(args).toContain("--output-format");
-      expect(args).toContain("stream-json");
-      expect(args).toContain("--verbose");
-      expect(args).toContain("--include-partial-messages");
-      expect(args).not.toContain("--resume");
-      // Session id captured for reuse.
-      expect(claudeBackend._sessionMap.size).toBe(1);
-      const stored = [...claudeBackend._sessionMap.values()][0];
-      expect(stored).toBe("11111111-2222-3333-4444-555555555555");
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("streaming claude turn emits multiple done:false chunks for a multi-delta upstream", async () => {
-    // Drive the backend with three content_block_delta frames and a
-    // terminal `assistant` envelope; the proxy must surface ≥2
-    // done:false chunks (not buffer all three deltas into one).
-    function streamFrame(text: string): string {
-      return JSON.stringify({
-        type: "stream_event",
-        event: { type: "content_block_delta", delta: { type: "text_delta", text } }
-      });
-    }
-    const { spawn } = makeSpawnRecorder([
-      {
-        stdoutLines: [
-          JSON.stringify({ type: "system", subtype: "init", session_id: "sess-stream" }),
-          streamFrame("alpha "),
-          streamFrame("beta "),
-          streamFrame("gamma"),
-          // The final `assistant` envelope carries the full message; must
-          // not double-emit. The `result` envelope in stream-json carries
-          // usage metadata only.
-          JSON.stringify({
-            type: "assistant",
-            message: { content: [{ type: "text", text: "alpha beta gamma" }] }
-          }),
-          JSON.stringify({ type: "result", session_id: "sess-stream", usage: { output_tokens: 3 } })
-        ]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { status, text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "say something multi-token" }],
-        stream: true
-      });
-      expect(status).toBe(200);
-      const lines = ndjsonLines(text) as {
-        done: boolean;
-        message?: { content: string };
-        done_reason?: string;
-      }[];
-      const partials = lines.filter((l) => !l.done);
-      expect(partials.length).toBeGreaterThanOrEqual(2);
-      const assembled = partials.map((p) => p.message?.content ?? "").join("");
-      expect(assembled).toBe("alpha beta gamma");
-      const terminal = lines.find((l) => l.done);
-      expect(terminal?.done_reason).toBe("stop");
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("subsequent turn on the same conversation key spawns `claude --resume <id>`", async () => {
-    const recorder = makeSpawnRecorder([
-      {
-        stdoutLines: [
-          JSON.stringify({
-            type: "result",
-            session_id: "sess-claude-multi",
-            result: "first"
-          })
-        ]
-      },
-      {
-        stdoutLines: [
-          JSON.stringify({
-            type: "result",
-            session_id: "sess-claude-multi",
-            result: "second"
-          })
-        ]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn: recorder.spawn });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const firstUserContent = "explain quantum tunnelling";
-      // Turn 1.
-      await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: firstUserContent }],
-        stream: false
-      });
-      // Turn 2 with same first-user-message → resume.
-      await postJson(port, "/claude/api/chat", {
-        messages: [
-          { role: "user", content: firstUserContent },
-          { role: "assistant", content: "first" },
-          { role: "user", content: "follow-up question" }
-        ],
-        stream: false
-      });
-      await new Promise((r) => setImmediate(r));
-      expect(recorder.calls.length).toBe(2);
-      const firstArgs = recorder.calls[0]?.args ?? [];
-      const secondArgs = recorder.calls[1]?.args ?? [];
-      expect(firstArgs).not.toContain("--resume");
-      // --resume must be followed immediately by the session id.
-      const resumeIdx = secondArgs.indexOf("--resume");
-      expect(resumeIdx).toBeGreaterThanOrEqual(0);
-      expect(secondArgs[resumeIdx + 1]).toBe("sess-claude-multi");
-      // Stdin on the resume call must be the latest user message only.
-      expect(recorder.calls[1]?.stdin).toBe("follow-up question");
-      expect(recorder.calls[0]?.stdin).toBe(firstUserContent);
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("non-zero claude exit emits a terminal error chunk (BUG-AC8-1 contract, no silent stop)", async () => {
-    const { spawn } = makeSpawnRecorder([
-      {
-        stdoutLines: [],
-        stderr: "Error: not authenticated. Run `claude login`.",
-        exitCode: 1
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { status, text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "anything" }],
-        stream: true
-      });
-      expect(status).toBe(200);
-      const lines = ndjsonLines(text) as {
-        done: boolean;
-        done_reason?: string;
-        error?: string;
-      }[];
-      const terminal = lines.find((l) => l.done);
-      expect(terminal).toBeDefined();
-      expect(terminal?.done_reason).toBe("error");
-      expect(terminal?.error).toMatch(/not authenticated/);
-      // Must NOT silently complete with done_reason:"stop".
-      const stopTerminal = lines.find((l) => l.done && l.done_reason === "stop");
-      expect(stopTerminal).toBeUndefined();
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("non-JSON banner lines on stdout surface as raw text deltas", async () => {
-    const { spawn } = makeSpawnRecorder([
-      {
-        stdoutLines: [
-          "claude CLI v1.0.42 — logged in as alice@example.com",
-          JSON.stringify({ type: "result", session_id: "sess-banner", result: "OK" })
-        ]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "hi" }],
-        stream: true
-      });
-      const lines = ndjsonLines(text) as {
-        done: boolean;
-        message?: { content: string };
-      }[];
-      const assembled = lines
-        .filter((l) => !l.done)
-        .map((l) => l.message?.content ?? "")
-        .join("");
-      expect(assembled).toContain("claude CLI");
-      expect(assembled).toContain("OK");
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("M8 (claude): SIGTERM grace then SIGKILL escalation when child ignores SIGTERM", async () => {
-    const observedSignals: string[] = [];
-    function spawn(): unknown {
-      const child = new EventEmitter() as EventEmitter & {
-        stdout: Readable;
-        stderr: Readable;
-        stdin: Writable;
-        kill: (sig?: string) => void;
-      };
-      const noopRead = (): void => undefined;
-      child.stdout = new Readable({ read: noopRead });
-      child.stderr = new Readable({ read: noopRead });
-      child.stdin = new Writable({
-        write(_chunk, _enc, cb) {
-          cb();
-        }
-      });
-      child.kill = (sig?: string) => {
-        observedSignals.push(sig ?? "SIGTERM");
-        if (sig === "SIGKILL") {
-          setImmediate(() => child.emit("close", -1));
-        }
-      };
-      setImmediate(() => {
-        child.stdout.push(null);
-        child.stderr.push(null);
-      });
-      return child;
-    }
-    const claudeBackend = createClaudeBackend({
-      spawn,
-      idleTimeoutMs: 30,
-      hardTimeoutMs: 60,
-      sigkillGraceMs: 0
-    });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "stuck" }],
-        stream: true
-      });
-      const lines = ndjsonLines(text) as {
-        done: boolean;
-        done_reason?: string;
-      }[];
-      const terminal = lines.find((l) => l.done);
-      expect(terminal?.done_reason).toBe("timeout");
-      expect(observedSignals[0]).toBe("SIGTERM");
-      expect(observedSignals).toContain("SIGKILL");
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("idle timeout kills the child and surfaces a timeout terminal chunk", async () => {
-    const { spawn } = makeSpawnRecorder([
-      {
-        stdoutLines: [],
-        closeDelayMs: 30_000,
-        exitCode: -1
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({
-      spawn,
-      idleTimeoutMs: 40,
-      hardTimeoutMs: 10_000 // ensure idle fires first
-    });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "slow" }],
-        stream: true
-      });
-      const lines = ndjsonLines(text) as {
-        done: boolean;
-        done_reason?: string;
-      }[];
-      const terminal = lines.find((l) => l.done);
-      expect(terminal?.done_reason).toBe("timeout");
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("hard timeout kills the child even when the child stays active", async () => {
-    // Drip stdout activity faster than the idle timeout so only the hard
-    // timeout can fire. Use a custom spawn that emits a heartbeat line every
-    // 10ms until killed, with the script kept alive by closeDelayMs.
-    const calls: SpawnCall[] = [];
-    function spawn(cmd: string, args: readonly string[]): unknown {
-      const { child, getStdin } = makeFakeChild({
-        stdoutLines: [],
-        closeDelayMs: 10_000,
-        exitCode: -1
-      });
-      // Heartbeat: emit a token every 10ms so the idle clock keeps resetting.
-      const heartbeat = setInterval(() => {
-        try {
-          child.stdout.push(`${JSON.stringify({ type: "ping" })}\n`);
-        } catch {
-          // closed
-        }
-      }, 10);
-      const origKill = child.kill.bind(child);
-      child.kill = (sig?: string) => {
-        clearInterval(heartbeat);
-        origKill(sig);
-      };
-      setImmediate(() => {
-        calls.push({ cmd, args: [...args], stdin: getStdin(), env: undefined, cwd: undefined });
-      });
-      return child;
-    }
-    const claudeBackend = createClaudeBackend({
-      spawn,
-      idleTimeoutMs: 1_000, // never fires within the test window
-      hardTimeoutMs: 80
-    });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { text } = await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "keep talking" }],
-        stream: true
-      });
-      const lines = ndjsonLines(text) as {
-        done: boolean;
-        done_reason?: string;
-      }[];
-      const terminal = lines.find((l) => l.done);
-      expect(terminal?.done_reason).toBe("timeout");
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it('--allowedTools "" appears in spawn argv (chat-only contract, no tool use)', async () => {
-    const recorder = makeSpawnRecorder([
-      {
-        stdoutLines: [JSON.stringify({ type: "result", session_id: "sess-tools", result: "ok" })]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn: recorder.spawn });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      await postJson(port, "/claude/api/chat", {
-        messages: [{ role: "user", content: "anything" }],
-        stream: false
-      });
-      await new Promise((r) => setImmediate(r));
-      const args = recorder.calls[0]?.args ?? [];
-      const idx = args.indexOf("--allowedTools");
-      expect(idx).toBeGreaterThanOrEqual(0);
-      // The empty-string allowlist disables ALL tools — must be the literal
-      // arg right after the flag, not omitted.
-      expect(args[idx + 1]).toBe("");
-    } finally {
-      await proxy.close();
-    }
-
-    // Pure-function check: buildClaudeArgs always emits the empty
-    // allowlist AND the stream-json triple (--output-format stream-json,
-    // --verbose, --include-partial-messages) AND the isolation block.
-    const noSession = buildClaudeArgs({ sessionId: null });
-    expect(noSession).toContain("--allowedTools");
-    expect(noSession[noSession.indexOf("--allowedTools") + 1]).toBe("");
-    expect(noSession).toContain("--output-format");
-    expect(noSession[noSession.indexOf("--output-format") + 1]).toBe("stream-json");
-    expect(noSession).toContain("--verbose");
-    expect(noSession).toContain("--include-partial-messages");
-    // Isolation block — always present (no per-call gating).
-    expect(noSession).toContain("--setting-sources");
-    expect(noSession[noSession.indexOf("--setting-sources") + 1]).toBe("user");
-    expect(noSession).toContain("--strict-mcp-config");
-    expect(noSession).toContain("--disable-slash-commands");
-    expect(noSession).toContain("--system-prompt");
-    const withSession = buildClaudeArgs({ sessionId: "abc", model: "opus" });
-    expect(withSession[0]).toBe("--resume");
-    expect(withSession[1]).toBe("abc");
-    expect(withSession).toContain("--allowedTools");
-    expect(withSession[withSession.indexOf("--allowedTools") + 1]).toBe("");
-    expect(withSession).toContain("--output-format");
-    expect(withSession[withSession.indexOf("--output-format") + 1]).toBe("stream-json");
-    expect(withSession).toContain("--verbose");
-    expect(withSession).toContain("--include-partial-messages");
-    expect(withSession).toContain("--setting-sources");
-    expect(withSession).toContain("--strict-mcp-config");
-    expect(withSession).toContain("--disable-slash-commands");
-    expect(withSession).toContain("--system-prompt");
-    expect(withSession).toContain("--model");
-    expect(withSession[withSession.indexOf("--model") + 1]).toBe("opus");
-  });
-
-  it("nested session_id (e.g. in `meta` object) is discovered and reused for resume", async () => {
-    const recorder = makeSpawnRecorder([
-      {
-        stdoutLines: [
-          JSON.stringify({
-            type: "result",
-            meta: { session_id: "nested-claude-id" },
-            result: "first"
-          })
-        ]
-      },
-      {
-        stdoutLines: [
-          JSON.stringify({
-            type: "result",
-            session_id: "nested-claude-id",
-            result: "second"
-          })
-        ]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn: recorder.spawn });
-    const drainedFirst: unknown[] = [];
-    const drainedSecond: unknown[] = [];
-    await claudeBackend.runTurn({
-      messages: [{ role: "user", content: "first" }],
-      onEvent: (c) => drainedFirst.push(c)
-    });
-    expect(drainedFirst.length).toBeGreaterThan(0);
-    expect(claudeBackend._sessionMap.size).toBe(1);
-    await claudeBackend.runTurn({
-      messages: [
-        { role: "user", content: "first" },
-        { role: "assistant", content: "first" },
-        { role: "user", content: "again" }
-      ],
-      onEvent: (c) => drainedSecond.push(c)
-    });
-    expect(drainedSecond.length).toBeGreaterThan(0);
-    await new Promise((r) => setImmediate(r));
-    const secondArgs = recorder.calls[1]?.args ?? [];
-    expect(secondArgs).toContain("--resume");
-    expect(secondArgs).toContain("nested-claude-id");
-  });
-
-  it("extractDeltaText handles result, delta, content[].text shapes and ignores user_message", () => {
-    expect(extractClaudeDeltaText({ type: "result", result: "hi" })).toBe("hi");
-    expect(extractClaudeDeltaText({ type: "stream", delta: "tok" })).toBe("tok");
-    expect(extractClaudeDeltaText({ text: "plain" })).toBe("plain");
-    expect(
-      extractClaudeDeltaText({
-        message: { content: [{ type: "text", text: "abc" }] }
-      })
-    ).toBe("abc");
-    expect(extractClaudeDeltaText({ content: [{ type: "text", text: "xyz" }] })).toBe("xyz");
-    expect(extractClaudeDeltaText({ type: "user_message", text: "ignored" })).toBeNull();
-    expect(extractClaudeDeltaText({ type: "user", result: "ignored" })).toBeNull();
-    expect(extractClaudeDeltaText(null)).toBeNull();
-  });
-
-  it("extractDeltaText: stream_event → content_block_delta → text_delta surfaces the chunk", () => {
-    expect(
-      extractClaudeDeltaText({
-        type: "stream_event",
-        event: {
-          type: "content_block_delta",
-          delta: { type: "text_delta", text: "hello" }
-        }
-      })
-    ).toBe("hello");
-    // A stream_event for a NON content_block_delta (e.g.
-    // message_start, content_block_start) must not surface text.
-    expect(
-      extractClaudeDeltaText({
-        type: "stream_event",
-        event: { type: "message_start", message: { id: "msg_1" } }
-      })
-    ).toBeNull();
-    // A content_block_delta whose delta type is NOT text_delta (e.g.
-    // input_json_delta for tool input) must not surface text.
-    expect(
-      extractClaudeDeltaText({
-        type: "stream_event",
-        event: {
-          type: "content_block_delta",
-          delta: { type: "input_json_delta", partial_json: "{" }
-        }
-      })
-    ).toBeNull();
-  });
-
-  it("extractDeltaText denies stream-json framing envelopes (system/result/rate_limit_event/assistant)", () => {
-    // The `assistant` envelope arrives AFTER all content_block_delta
-    // chunks carrying the full message; surfacing it would emit the
-    // streamed text a second time into the popup.
-    expect(
-      extractClaudeDeltaText({
-        type: "assistant",
-        message: { content: [{ type: "text", text: "full reply" }] }
-      })
-    ).toBeNull();
-    // Framing envelopes from --verbose stream-json carry usage /
-    // metadata and never assistant text — must produce no delta even
-    // if they incidentally have a `text` or `delta` field on them.
-    expect(
-      extractClaudeDeltaText({ type: "system", subtype: "init", text: "<<<leak>>>" })
-    ).toBeNull();
-    expect(extractClaudeDeltaText({ type: "rate_limit_event", text: "<<<leak>>>" })).toBeNull();
-    // The `result` envelope in stream-json mode carries usage and
-    // session metadata (no `result` string), distinct from the legacy
-    // single-shot `{type:"result", result:"…"}` shape that fixtures
-    // still rely on. The denylist gates it when no `result` string is
-    // present.
-    expect(extractClaudeDeltaText({ type: "result", usage: { input_tokens: 10 } })).toBeNull();
-  });
-});
-
-describe("llm-proxy / claude routing", () => {
-  it("GET /claude/api/tags returns a non-empty list with Ollama-tag fields", async () => {
-    const claudeBackend = createClaudeBackend({
-      spawn: () => {
-        throw new Error("not called");
-      }
-    });
-    const proxy = createProxyServer({ claudeBackend });
-    const port = await proxy.listen(0);
-    try {
-      const { status, json } = await getJson(port, "/claude/api/tags");
-      expect(status).toBe(200);
-      const models = (json as { models: { name: string }[] }).models;
-      expect(Array.isArray(models)).toBe(true);
-      expect(models.length).toBeGreaterThan(0);
-      for (const m of models) {
-        expect(typeof m.name).toBe("string");
-        expect(m.name.length).toBeGreaterThan(0);
-      }
-    } finally {
-      await proxy.close();
-    }
-  });
-
-  it("GET /api/tags union includes claude models alongside codex + ollama", async () => {
+describe("llm-proxy / codex routing", () => {
+  it("GET /api/tags union includes codex models alongside ollama", async () => {
     const codexBackend = createCodexBackend({
       agentsPath: "/__zotero_ai_nonexistent_test__/AGENTS.md",
       authPath: "/__zotero_ai_nonexistent_test__/auth.json",
-      spawn: () => {
-        throw new Error("not called");
-      }
-    });
-    const claudeBackend = createClaudeBackend({
       spawn: () => {
         throw new Error("not called");
       }
@@ -1903,47 +1320,48 @@ describe("llm-proxy / claude routing", () => {
       fetch: fakeFetch as unknown as typeof fetch,
       baseUrl: "http://upstream:9999"
     });
-    const proxy = createProxyServer({ codexBackend, claudeBackend, ollamaBackend });
+    const proxy = createProxyServer({ codexBackend, ollamaBackend });
     const port = await proxy.listen(0);
     try {
       const { json } = await getJson(port, "/api/tags");
       const names = (json as { models: { name: string }[] }).models.map((m) => m.name);
       expect(names).toContain("llama3.1");
       expect(names.some((n) => n.includes("codex"))).toBe(true);
-      expect(
-        names.some((n) => n.includes("claude") || n.includes("opus") || n.includes("sonnet"))
-      ).toBe(true);
     } finally {
       await proxy.close();
     }
   });
 
-  it("unknown /claude/* route still returns 404", async () => {
-    const claudeBackend = createClaudeBackend({
+  it("unknown /codex/* route still returns 404", async () => {
+    const codexBackend = createCodexBackend({
+      agentsPath: "/__zotero_ai_nonexistent_test__/AGENTS.md",
+      authPath: "/__zotero_ai_nonexistent_test__/auth.json",
       spawn: () => {
         throw new Error("not called");
       }
     });
-    const proxy = createProxyServer({ claudeBackend });
+    const proxy = createProxyServer({ codexBackend });
     const port = await proxy.listen(0);
     try {
-      const res = await fetch(`http://127.0.0.1:${String(port)}/claude/api/no-such-thing`);
+      const res = await fetch(`http://127.0.0.1:${String(port)}/codex/api/no-such-thing`);
       expect(res.status).toBe(404);
     } finally {
       await proxy.close();
     }
   });
 
-  it("POST /claude/api/embed returns 501 (embeddings unsupported on chat-only backend)", async () => {
-    const claudeBackend = createClaudeBackend({
+  it("POST /codex/api/embed returns 501 (embeddings unsupported on chat-only backend)", async () => {
+    const codexBackend = createCodexBackend({
+      agentsPath: "/__zotero_ai_nonexistent_test__/AGENTS.md",
+      authPath: "/__zotero_ai_nonexistent_test__/auth.json",
       spawn: () => {
         throw new Error("not called");
       }
     });
-    const proxy = createProxyServer({ claudeBackend });
+    const proxy = createProxyServer({ codexBackend });
     const port = await proxy.listen(0);
     try {
-      const res = await fetch(`http://127.0.0.1:${String(port)}/claude/api/embed`, {
+      const res = await fetch(`http://127.0.0.1:${String(port)}/codex/api/embed`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ input: "hi" })
@@ -2090,85 +1508,6 @@ describe("llm-proxy / codex backend live-config discovery (Bug B)", () => {
   });
 });
 
-describe("llm-proxy / claude backend live-config discovery (Bug B)", () => {
-  const settingsJson = JSON.stringify({
-    model: "claude-opus-4-7",
-    defaults: { model: "claude-sonnet-4-7" },
-    models: ["claude-haiku-4-7", { id: "claude-opus-4-8-preview" }]
-  });
-
-  it("extractModelsFromClaudeConfig walks model / models fields recursively", () => {
-    const parsed: unknown = JSON.parse(settingsJson);
-    const result = extractModelsFromClaudeConfig(parsed);
-    expect(result).toContain("claude-opus-4-7");
-    expect(result).toContain("claude-sonnet-4-7");
-    expect(result).toContain("claude-haiku-4-7");
-    expect(result).toContain("claude-opus-4-8-preview");
-  });
-
-  it("extractModelsFromClaudeConfig returns [] for non-object input", () => {
-    expect(extractModelsFromClaudeConfig(null)).toEqual([]);
-    expect(extractModelsFromClaudeConfig("string")).toEqual([]);
-    expect(extractModelsFromClaudeConfig(42)).toEqual([]);
-  });
-
-  it("readDiscoveredClaudeModels returns [] when consent is absent", () => {
-    const previous = process.env.LLM_PROXY_CONFIG_READ;
-    delete process.env.LLM_PROXY_CONFIG_READ;
-    try {
-      const result = readDiscoveredClaudeModels({
-        configPaths: ["/fake/.claude/settings.json"],
-        existsSync: () => true,
-        readFileSync: () => settingsJson
-      });
-      expect(result).toEqual([]);
-    } finally {
-      if (previous !== undefined) process.env.LLM_PROXY_CONFIG_READ = previous;
-    }
-  });
-
-  it("readDiscoveredClaudeModels reads + parses when force=true", () => {
-    const result = readDiscoveredClaudeModels({
-      configPaths: ["/fake/.claude/settings.json"],
-      existsSync: () => true,
-      readFileSync: () => settingsJson,
-      force: true
-    });
-    expect(result).toContain("claude-opus-4-7");
-    expect(result).toContain("claude-haiku-4-7");
-  });
-
-  it("readDiscoveredClaudeModels skips malformed JSON without throwing", () => {
-    const result = readDiscoveredClaudeModels({
-      configPaths: ["/fake/.claude/settings.json"],
-      existsSync: () => true,
-      readFileSync: () => "{ not valid json",
-      force: true
-    });
-    expect(result).toEqual([]);
-  });
-
-  it("AC-21: claude backend tags() puts discovered models first, BUILTIN fallback last", () => {
-    // AC-21 trimmed BUILTIN_CLAUDE_TAGS from the speculative
-    // opus/sonnet/haiku list down to a single conservative fallback.
-    // Live discovery is the source of truth when consent is granted.
-    const claudeBackend = createClaudeBackend({
-      spawn: () => {
-        throw new Error("not called");
-      },
-      configPaths: ["/fake/.claude/settings.json"],
-      existsSync: () => true,
-      readFileSync: () => settingsJson,
-      forceConfigRead: true
-    });
-    const names = claudeBackend.tags().map((t) => t.name);
-    expect(names[0]).toBe("claude-opus-4-7");
-    expect(names).toContain("claude-opus-4-8-preview");
-    // The single BUILTIN fallback is still in the merged tail.
-    expect(names).toContain("claude-sonnet-4-7");
-  });
-});
-
 /**
  * Bug B2 — surface ENOENT and other spawn failures with actionable
  * messages. The user-visible bug was "codex exited with code -1" with
@@ -2233,18 +1572,6 @@ describe("llm-proxy / describe*Failure (Bug B2)", () => {
     expect(detail).toContain("exited with code 2");
     expect(detail).toContain("/opt/homebrew/bin/codex");
   });
-
-  it("describeClaudeFailure: ENOENT message mentions PROXY_CLAUDE_BIN", () => {
-    const detail = describeClaudeFailure({
-      spawnError: Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" }),
-      stderr: "",
-      exitCode: -1,
-      claudeCommand: "claude"
-    });
-    expect(detail).toMatch(/claude CLI not found/u);
-    expect(detail).toMatch(/PROXY_CLAUDE_BIN/u);
-    expect(detail).toMatch(/@anthropic-ai\/claude-code/u);
-  });
 });
 
 describe("llm-proxy / /api/diagnostics (Bug B2)", () => {
@@ -2265,19 +1592,8 @@ describe("llm-proxy / /api/diagnostics (Bug B2)", () => {
         }),
       _sessionMap: new Map<string, string>()
     };
-    const claudeStub = {
-      tags: () => [],
-      runTurn: () =>
-        Promise.resolve({
-          exitCode: 0,
-          sessionId: null as string | null,
-          fullText: ""
-        }),
-      _sessionMap: new Map<string, string>()
-    };
     return {
       codexBackend: codexStub,
-      claudeBackend: claudeStub,
       ollamaBackend: { baseUrl: "" }
     };
   }
@@ -2299,7 +1615,6 @@ describe("llm-proxy / /api/diagnostics (Bug B2)", () => {
       const body = (await r.json()) as {
         binaries: {
           codex: { path: string | null; searchedCount?: number };
-          claude: { path: string | null; searchedCount?: number };
         };
         path: {
           current?: string; // must NOT be present after trim
@@ -2307,7 +1622,8 @@ describe("llm-proxy / /api/diagnostics (Bug B2)", () => {
         };
       };
       expect(body.binaries.codex).toHaveProperty("path");
-      expect(body.binaries.claude).toHaveProperty("path");
+      // Only the codex CLI is probed; no other binaries are reported.
+      expect(Object.keys(body.binaries)).toEqual(["codex"]);
       expect(body.path).not.toHaveProperty("current");
       // No raw `searched` paths exposed — only a count when the binary
       // is missing. Found rows have only `path`.
@@ -2340,17 +1656,13 @@ describe("llm-proxy / /api/diagnostics (Bug B2)", () => {
 // -----------------------------------------------------------------------
 // CLI subprocess config isolation (Bug A)
 //
-// `codex mcp-server` and `claude -p` each have no flag to suppress the
-// user's global config / skills / hooks. The fix is environment-based:
-//   - codex: HOME + CODEX_HOME both pointed at an empty tmpdir on spawn,
-//            with ~/.codex/auth.json copied in so OAuth still works; the
-//            tools/call `cwd` argument also points at the tmpdir.
-//   - claude: spawn cwd pointed at an empty tmpdir (HOME left intact so
-//            subscription-OAuth keychain reads keep working) + a fixed
-//            isolation system prompt overrides any pollution that leaks
-//            through SessionStart hooks.
+// `codex mcp-server` has no flag to suppress the user's global config /
+// skills / hooks. The fix is environment-based: HOME + CODEX_HOME both
+// pointed at an empty tmpdir on spawn, with ~/.codex/auth.json copied in
+// so OAuth still works; the tools/call `cwd` argument also points at the
+// tmpdir.
 //
-// The four tests below pin those behaviors against the mock-spawn harness.
+// The tests below pin those behaviors against the mock-spawn harness.
 // -----------------------------------------------------------------------
 describe("llm-proxy / CLI isolation (Bug A)", () => {
   it("A1: codex runTurn spawn env carries HOME + CODEX_HOME pointing at the same isolation tmpdir", async () => {
@@ -2421,46 +1733,6 @@ describe("llm-proxy / CLI isolation (Bug A)", () => {
     // the spawn cwd, otherwise AGENTS.md from the spawn cwd still leaks.
     expect(args.cwd).toBe(recorder.calls[0]?.env?.HOME);
   });
-
-  it("A3: claude buildClaudeArgs always emits the isolation flags + CLAUDE_ISOLATION_SYSTEM_PROMPT", () => {
-    const argv = buildClaudeArgs({ sessionId: null });
-    // The four isolation flags appear in fixed order: --setting-sources
-    // user, --strict-mcp-config, --disable-slash-commands, --system-prompt
-    // <NEUTRAL>.
-    const idxSettingSources = argv.indexOf("--setting-sources");
-    expect(idxSettingSources).toBeGreaterThanOrEqual(0);
-    expect(argv[idxSettingSources + 1]).toBe("user");
-    expect(argv).toContain("--strict-mcp-config");
-    expect(argv).toContain("--disable-slash-commands");
-    const idxSystemPrompt = argv.indexOf("--system-prompt");
-    expect(idxSystemPrompt).toBeGreaterThanOrEqual(0);
-    expect(argv[idxSystemPrompt + 1]).toBe(CLAUDE_ISOLATION_SYSTEM_PROMPT);
-    // Sanity: the prompt itself is non-empty and starts with the
-    // research-assistant framing.
-    expect(CLAUDE_ISOLATION_SYSTEM_PROMPT.length).toBeGreaterThan(0);
-    expect(CLAUDE_ISOLATION_SYSTEM_PROMPT).toMatch(/research/u);
-  });
-
-  it("A4: claude runTurn spawn options carry cwd matching the isolation tmpdir", async () => {
-    const recorder = makeSpawnRecorder([
-      {
-        stdoutLines: [JSON.stringify({ type: "result", session_id: "claude-iso", result: "ok" })]
-      }
-    ]);
-    const claudeBackend = createClaudeBackend({ spawn: recorder.spawn });
-    await claudeBackend.runTurn({
-      messages: [{ role: "user", content: "hi" }],
-      onEvent: () => undefined
-    });
-    await new Promise((r) => setImmediate(r));
-    const cwd = recorder.calls[0]?.cwd;
-    expect(cwd).toEqual(expect.stringMatching(/zotero-ai-claude-/u));
-    // We deliberately do NOT override HOME for claude — subscription
-    // OAuth needs the real $HOME to reach the keychain. Asserting `env`
-    // is undefined (the spawn call passed no env override) keeps the
-    // backend honest about that choice.
-    expect(recorder.calls[0]?.env).toBeUndefined();
-  });
 });
 
 // -----------------------------------------------------------------------
@@ -2490,8 +1762,7 @@ describe("llm-proxy / auth + host + origin gate", () => {
         agentsPath: "/__zotero_ai_nonexistent_test__/AGENTS.md",
         authPath: "/__zotero_ai_nonexistent_test__/auth.json",
         spawn: throwingSpawn
-      }),
-      claudeBackend: createClaudeBackend({ spawn: throwingSpawn })
+      })
     };
   }
 
@@ -2793,8 +2064,8 @@ describe("llm-proxy / auth + host + origin gate", () => {
   });
 
   it("A12: /api/diagnostics REMAINS bearer-gated (401 without auth)", async () => {
-    // The route is bearer-gated because the response leaks codex/claude
-    // binary paths. The plugin sends its bearer explicitly via
+    // The route is bearer-gated because the response leaks the codex
+    // binary path. The plugin sends its bearer explicitly via
     // wire-proxy-lifecycle.ts:fetchDiagnostics. A local attacker without
     // the token must get 401.
     await withAuthEnv(RIGHT_TOKEN, async () => {

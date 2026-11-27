@@ -16,7 +16,6 @@ function makeProfile(): ProviderProfileSettings {
     chatProvider: "ollama",
     embedProvider: "ollama",
     openaiApiKey: "",
-    anthropicApiKey: "",
     geminiApiKey: ""
   };
 }
@@ -24,14 +23,7 @@ function makeProfile(): ProviderProfileSettings {
 describe("PRESET_DESCRIPTORS", () => {
   it("exposes every documented preset id and the trailing 'custom' fallback", () => {
     const ids = PRESET_DESCRIPTORS.map((d) => d.id);
-    expect(ids).toEqual([
-      "local-ollama",
-      "codex-proxy",
-      "claude-proxy",
-      "openai-direct",
-      "anthropic-direct",
-      "custom"
-    ]);
+    expect(ids).toEqual(["local-ollama", "codex-proxy", "openai-direct", "custom"]);
   });
 
   it("every preset descriptor carries a non-empty label and hint", () => {
@@ -78,14 +70,6 @@ describe("applyPreset", () => {
     expect(result.ollama.chatModel).toBe(PRESET_MODELS.codex);
   });
 
-  it("claude-proxy preset selects claude-cli + proxy URL", () => {
-    const result = applyPreset("claude-proxy", makeProfile());
-    expect(result.chatProvider).toBe("claude-cli");
-    expect(result.embedProvider).toBe("ollama");
-    expect(result.ollama.chatBaseUrl).toBe(PRESET_URLS.proxyClaude);
-    expect(result.ollama.chatModel).toBe(PRESET_MODELS.claude);
-  });
-
   it("openai-direct preset uses canonical OpenAI host for both chat + embed", () => {
     const result = applyPreset("openai-direct", makeProfile());
     expect(result.chatProvider).toBe("codex-api");
@@ -96,31 +80,15 @@ describe("applyPreset", () => {
     expect(result.ollama.embeddingModel).toBe(PRESET_MODELS.openaiEmbed);
   });
 
-  it("anthropic-direct preset uses Anthropic chat + Ollama embed (Anthropic has no embed API)", () => {
-    const result = applyPreset("anthropic-direct", makeProfile());
-    expect(result.chatProvider).toBe("claude-api");
-    expect(result.embedProvider).toBe("ollama");
-    expect(result.ollama.chatBaseUrl).toBe(PRESET_URLS.anthropic);
-    expect(result.ollama.embedBaseUrl).toBe(PRESET_URLS.ollama);
-  });
-
   it("preserves API keys across preset application", () => {
     const input: ProviderProfileSettings = {
       ...makeProfile(),
       openaiApiKey: "sk-test-openai",
-      anthropicApiKey: "sk-ant-test",
       geminiApiKey: "gem-test"
     };
-    for (const preset of [
-      "local-ollama",
-      "codex-proxy",
-      "claude-proxy",
-      "openai-direct",
-      "anthropic-direct"
-    ] as const) {
+    for (const preset of ["local-ollama", "codex-proxy", "openai-direct"] as const) {
       const result = applyPreset(preset, input);
       expect(result.openaiApiKey, preset).toBe("sk-test-openai");
-      expect(result.anthropicApiKey, preset).toBe("sk-ant-test");
       expect(result.geminiApiKey, preset).toBe("gem-test");
     }
   });
@@ -145,13 +113,7 @@ describe("detectPreset", () => {
   });
 
   it("round-trips every non-custom preset back to itself", () => {
-    for (const preset of [
-      "local-ollama",
-      "codex-proxy",
-      "claude-proxy",
-      "openai-direct",
-      "anthropic-direct"
-    ] as const) {
+    for (const preset of ["local-ollama", "codex-proxy", "openai-direct"] as const) {
       const applied = applyPreset(preset, makeProfile());
       expect(detectPreset(applied), preset).toBe(preset);
     }

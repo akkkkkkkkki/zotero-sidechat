@@ -22,7 +22,7 @@ Lightweight Architectural Decision Records — one file per major design choice.
 Decision · Consequences · Alternatives considered. The Phase 4 real-product-pipeline work landed the
 first five; the pdf-context-features (v0.3.0) work added two more:
 
-- `0001-llm-proxy-architecture.md` — local HTTP proxy with codex/claude/ollama backends.
+- `0001-llm-proxy-architecture.md` — local HTTP proxy with codex/ollama backends.
 - `0002-per-provider-index-files.md` — one index file per (embed-provider, model) pair.
 - `0003-provider-profile-abstraction.md` — independent chat/embed selectors + preset layer.
 - `0004-bootstrap-chrome-subprocess.md` — `Subprocess.sys.mjs` for the in-plugin proxy lifecycle.

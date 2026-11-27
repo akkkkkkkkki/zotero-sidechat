@@ -366,7 +366,7 @@ describe("probeOllamaForOnboarding", () => {
   });
 
   // Regression: a user who first-runs the plugin after selecting a
-  // Codex/Claude Proxy preset has `baseUrl` pointing at the proxy. The
+  // Codex Proxy preset has `baseUrl` pointing at the proxy. The
   // proxy enforces bearer auth on `/api/tags`. Without the closure the
   // probe always reported `ollama-missing` for proxy users, popping the
   // onboarding dialog on every launch.

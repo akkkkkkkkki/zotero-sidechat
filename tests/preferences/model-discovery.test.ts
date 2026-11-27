@@ -85,7 +85,7 @@ describe("discoverModels — proxy", () => {
 
   // Regression: the proxy enforces bearer auth on `/api/tags`. Without
   // the closure, the settings-dialog "list models" dropdown 401s every
-  // user on the Codex/Claude Proxy presets. The dep is optional so
+  // user on the Codex Proxy preset. The dep is optional so
   // legacy callers that don't wire the proxy lifecycle still work.
   it("threads the Authorization header from getProxyAuthHeader into the fetch init", async () => {
     const fetcher = vi.fn<DiscoveryFetch>(() =>
@@ -175,27 +175,6 @@ describe("discoverModels — OpenAI", () => {
   });
 });
 
-describe("discoverModels — Anthropic", () => {
-  it("uses x-api-key + anthropic-version headers", async () => {
-    const fetcher = vi.fn<DiscoveryFetch>(() =>
-      jsonResponse({ data: [{ id: "claude-sonnet-4-5" }] })
-    );
-    const result = await discoverModels({
-      backend: "anthropic",
-      url: "https://api.anthropic.com/v1",
-      apiKey: "sk-ant",
-      fetch: fetcher,
-      timeoutMs: 0
-    });
-    if (!result.ok) throw new Error("expected ok");
-    expect(result.models).toEqual(["claude-sonnet-4-5"]);
-    const [url, init] = fetcher.mock.calls[0] ?? [];
-    expect(url).toBe("https://api.anthropic.com/v1/models");
-    expect(init?.headers?.["x-api-key"]).toBe("sk-ant");
-    expect(init?.headers?.["anthropic-version"]).toBeDefined();
-  });
-});
-
 describe("discoverModels — Gemini", () => {
   it("appends ?key=... and strips the models/ prefix", async () => {
     const fetcher = vi.fn<DiscoveryFetch>(() =>
@@ -262,9 +241,7 @@ describe("backendForChatProvider / backendForEmbedProvider", () => {
   it("maps chat providers to their canonical discovery backend", () => {
     expect(backendForChatProvider("ollama")).toBe("ollama");
     expect(backendForChatProvider("codex-cli")).toBe("proxy");
-    expect(backendForChatProvider("claude-cli")).toBe("proxy");
     expect(backendForChatProvider("codex-api")).toBe("openai");
-    expect(backendForChatProvider("claude-api")).toBe("anthropic");
   });
 
   it("maps embed providers to their canonical discovery backend", () => {

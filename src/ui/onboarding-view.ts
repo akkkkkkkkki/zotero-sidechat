@@ -241,7 +241,7 @@ export async function probeOllamaForOnboarding(input: {
   readonly timeoutMs?: number;
   /**
    * Optional accessor for the bundled-proxy bearer header. A user who
-   * picked the Codex / Claude Proxy preset has `baseUrl` pointing at
+   * picked the Codex Proxy preset has `baseUrl` pointing at
    * `http://localhost:11400/codex` (the preset writes baseUrl ===
    * chatBaseUrl). The proxy enforces bearer auth on `/api/tags`, so
    * without this the probe always returned `ollama-missing` for proxy

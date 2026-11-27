@@ -101,8 +101,7 @@ export type ProviderProfileChangeListener = (settings: ProviderProfileSettings) 
  * Mirrors the global `fetch` signature so tests can substitute a stub
  * and production wiring is a one-line pass-through. The optional
  * `headers` field exists because Phase-4 direct-API validation must
- * send `Authorization: Bearer <key>` (OpenAI/Codex) and
- * `x-api-key` + `anthropic-version` (Anthropic). Without it, the
+ * send `Authorization: Bearer <key>` (OpenAI/Codex). Without it, the
  * /v1/models probe gets a 401 and a valid key is rejected (H3).
  */
 export type RuntimeFetch = (
@@ -294,10 +293,10 @@ export function createZoteroRuntime(deps: {
    *
    * The closure is invoked per request rather than per session so the
    * conversation store records the profile that was active when the
-   * conversation began. Cross-family swaps (ollama → claude-api) still
+   * conversation began. Cross-family swaps (ollama → codex-api) still
    * need a Zotero restart because the chat adapter is built once at
    * startup; URL/model changes within the ollama-family (ollama →
-   * codex-cli → claude-cli) all share the same Ollama-wire adapter and
+   * codex-cli) all share the same Ollama-wire adapter and
    * take effect immediately.
    */
   readonly profile: () => ProviderProfile;
@@ -1098,7 +1097,7 @@ export function createZoteroRuntime(deps: {
     // Phase 4 direct-API: skip URL probing when the user picked a
     // direct-API provider. We still probe the live API with a small
     // models-list request to confirm the key works before persisting.
-    const chatIsApi = values.chatProvider === "codex-api" || values.chatProvider === "claude-api";
+    const chatIsApi = values.chatProvider === "codex-api";
     const embedIsApi = values.embedProvider === "openai" || values.embedProvider === "gemini";
 
     if (chatIsApi) {
@@ -1146,10 +1145,7 @@ export function createZoteroRuntime(deps: {
 
   /**
    * Probe the chat API provider with a lightweight test request. For
-   * OpenAI we use `GET /v1/models` (cheap; verifies key is valid). For
-   * Claude we POST a tiny `messages` request with `max_tokens=1`; that's
-   * the canonical "key works" check Anthropic recommends since their
-   * `/v1/models` endpoint requires the same auth.
+   * OpenAI we use `GET /v1/models` (cheap; verifies key is valid).
    */
   async function probeChatApi(
     fetcher: RuntimeFetch,
@@ -1188,45 +1184,10 @@ export function createZoteroRuntime(deps: {
         }
         return { ok: true };
       }
-      if (values.chatProvider === "claude-api") {
-        const apiKey = values.anthropicApiKey ?? "";
-        if (apiKey.length === 0) {
-          return {
-            ok: false,
-            error: { field: "anthropicApiKey", message: "Anthropic API key is required." }
-          };
-        }
-        // Anthropic exposes /v1/models in newer versions; older versions only
-        // support /v1/messages. We try /v1/models first; on a 404 we treat
-        // it as "auth would otherwise work" and accept the key.
-        // H3 (Phase 4b codex review): pass the canonical Anthropic
-        // headers (x-api-key + anthropic-version) so /v1/models returns
-        // 200 instead of 401. Mirror the header shape used by
-        // src/preferences/model-discovery.ts:151-154.
-        const response = await fetcher("https://api.anthropic.com/v1/models", {
-          signal: controller.signal,
-          headers: {
-            "x-api-key": apiKey,
-            "anthropic-version": "2023-06-01"
-          }
-        });
-        if (response.status === 401 || response.status === 403) {
-          return {
-            ok: false,
-            error: {
-              field: "anthropicApiKey",
-              message: `Anthropic rejected the key (${String(response.status)}).`
-            }
-          };
-        }
-        return { ok: true };
-      }
       return { ok: true };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const field: SettingsValidationFailure["field"] =
-        values.chatProvider === "claude-api" ? "anthropicApiKey" : "openaiApiKey";
-      return { ok: false, error: { field, message: `Probe failed: ${message}` } };
+      return { ok: false, error: { field: "openaiApiKey", message: `Probe failed: ${message}` } };
     } finally {
       clearTimeout(timer);
     }
@@ -1334,7 +1295,7 @@ export function createZoteroRuntime(deps: {
       // Apply the bundled-proxy bearer when the URL targets the local
       // proxy. The closure self-gates on hostname/port; for a real-
       // Ollama-daemon URL it returns undefined and no Authorization is
-      // sent. Without this, clicking Save with a Codex/Claude Proxy URL
+      // sent. Without this, clicking Save with a Codex Proxy URL
       // surfaced "Server responded 401 for /api/tags".
       const proxyAuth = deps.getProxyAuthHeader?.(trimmedBase);
       const init: { signal: AbortSignal; headers?: Record<string, string> } = {
@@ -1451,7 +1412,6 @@ export function createZoteroRuntime(deps: {
             chatProvider: values.chatProvider ?? currentProviderProfile.chatProvider,
             embedProvider: values.embedProvider ?? currentProviderProfile.embedProvider,
             openaiApiKey: values.openaiApiKey ?? currentProviderProfile.openaiApiKey,
-            anthropicApiKey: values.anthropicApiKey ?? currentProviderProfile.anthropicApiKey,
             geminiApiKey: values.geminiApiKey ?? currentProviderProfile.geminiApiKey
           };
           if (deps.prefsWriter !== undefined) {

@@ -334,7 +334,7 @@ describe("createOllamaProvider", () => {
    *
    * The local llm-proxy returns HTTP 200 with NDJSON bodies that
    * include a terminal `{error}` or `{done_reason: "error"}` chunk on
-   * upstream Codex/Claude failures. Before the fix, the adapter only
+   * upstream Codex failures. Before the fix, the adapter only
    * read `message.content`; an error chunk produced zero deltas and a
    * cheerful message_end — exactly the BUG-AC8-1 silent-empty failure
    * for proxy-routed traffic.

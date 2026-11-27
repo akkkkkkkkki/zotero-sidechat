@@ -6,11 +6,11 @@ over per-provider on-disk indexes. Reader-triggered requests carry PDF identity 
 into the prompt and auto-scope RAG to the open document; citations across the popup, sidebar, and
 library-chat dialog are chunk-scoped and jump the reader to the cited page. Chat and embedding
 backends are configured independently; a bundled local LLM proxy lets the plugin route through the
-Codex or Claude Code CLIs (using the user's ChatGPT/Claude subscription) or pass through to a real
-Ollama daemon. The proxy binds to `127.0.0.1`, authenticates plugin requests with a per-spawn bearer
-token, gates Host/Origin headers against browser DNS-rebinding, and caps ordinary request bodies at
-1 MiB. The authenticated `/codex/api/paper-chat` image route has an 8 MiB cap; each turn accepts at
-most three inline images of 1 MiB each.
+Codex CLI (using the user's ChatGPT subscription) or pass through to a real Ollama daemon. The proxy
+binds to `127.0.0.1`, authenticates plugin requests with a per-spawn bearer token, gates Host/Origin
+headers against browser DNS-rebinding, and caps ordinary request bodies at 1 MiB. The authenticated
+`/codex/api/paper-chat` image route has an 8 MiB cap; each turn accepts at most three inline images
+of 1 MiB each.
 
 ## Structure
 
@@ -26,7 +26,7 @@ zotero_ai/
     manual-verification/ # Human smoke-test checklists
     superpowers/         # Brainstorming + planning artefacts
   scripts/               # Build, packaging, and runtime automation
-    llm-proxy/           # Bundled Node HTTP service (codex / claude / ollama backends)
+    llm-proxy/           # Bundled Node HTTP service (codex / ollama backends)
     zotero-e2e/          # Real-Zotero spawn harness + fake-Ollama fixture
   src/
     bootstrap.ts         # Entrypoint; wires runtime, proxy lifecycle, onboarding
@@ -34,7 +34,7 @@ zotero_ai/
     indexing/            # Library crawler, per-source chunker, per-provider index storage + migration, retrieval
     platform/            # Zotero adapters, citation-open, e2e driver, proxy lifecycle, subprocess wiring
     preferences/         # Provider profiles, preset dropdown, model discovery, onboarding pref
-    providers/           # Chat + embed adapters (ollama, openai, claude-api, gemini)
+    providers/           # Chat + embed adapters (ollama, openai, gemini)
     secrets/             # Secret references (no raw API keys in pref storage)
     selection/           # Selection context normalization (incl. PDF identity + RAG scope)
     ui/                  # Anchored popup, sidebar, library chat, citation lookup, settings, markdown
@@ -79,31 +79,31 @@ staged diff would never see.
 
 ## Key Files
 
-| File                                       | Purpose                                                                              |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `package.json`                             | Node scripts and TypeScript test/lint dependencies.                                  |
-| `tsconfig.json`                            | Strict TypeScript compiler settings.                                                 |
-| `.pre-commit-config.yaml`                  | Universal and TypeScript project hooks.                                              |
-| `README.md`                                | Human-facing project overview.                                                       |
-| `addon/bootstrap.js`                       | Zotero bootstrap entrypoint; loads the IIFE bundle, threads rootURI.                 |
-| `src/bootstrap.ts`                         | Plugin entrypoint; wires runtime, proxy lifecycle, onboarding probe.                 |
-| `src/platform/zotero-runtime.ts`           | Runtime dependency graph and UI mounting.                                            |
-| `src/platform/proxy-lifecycle.ts`          | Headless lifecycle controller for the bundled llm-proxy subprocess.                  |
-| `src/platform/wire-proxy-lifecycle.ts`     | Wires Subprocess + settings prefs + Node-binary auto-detect.                         |
-| `src/preferences/preset-profiles.ts`       | Preset dropdown table (Local Ollama / Codex / Claude / OpenAI / Anthropic / Custom). |
-| `src/preferences/provider-profile.ts`      | Independent chat/embed provider selectors + per-provider API keys.                   |
-| `src/preferences/model-discovery.ts`       | Live model-list probe per backend (Ollama, proxy, OpenAI, Anthropic, Gemini).        |
-| `src/indexing/index-path.ts`               | Per-(provider, model) index filename rules + legacy back-compat.                     |
-| `src/indexing/index-storage.ts`            | JSON read/write, schemaVersion migration, in-memory parse cache.                     |
-| `src/indexing/index-search.ts`             | Cosine top-K retrieval (optional `scopedItemKey`); throws on dimension mismatch.     |
-| `src/indexing/per-source-chunks.ts`        | Per-source extraction: metadata / notes / per-page PDF text / non-PDF attachments.   |
-| `src/ui/library-chat-view.ts`              | NotebookLM-style "Ask your library" dialog with chunk-scoped citation rendering.     |
-| `src/ui/citation-lookup.ts`                | Parses `[itemKey#chunkIndex]` tokens against a per-turn lookup table.                |
-| `src/platform/citation-open.ts`            | Resolves a citation click to `Zotero.Reader.open(attachmentId, { pageIndex })`.      |
-| `scripts/llm-proxy/server.mjs`             | Node HTTP service (Ollama wire protocol; codex/claude/ollama backends).              |
-| `scripts/package-xpi.mjs`                  | Stages `scripts/llm-proxy/` into `addon/llm-proxy/`, zips the XPI.                   |
-| `.github/workflows/e2e-cross-platform.yml` | Three-OS release-gate matrix with real Ollama + real Zotero.                         |
-| `docs/decisions/`                          | Architectural Decision Records for the major design decisions.                       |
+| File                                       | Purpose                                                                            |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `package.json`                             | Node scripts and TypeScript test/lint dependencies.                                |
+| `tsconfig.json`                            | Strict TypeScript compiler settings.                                               |
+| `.pre-commit-config.yaml`                  | Universal and TypeScript project hooks.                                            |
+| `README.md`                                | Human-facing project overview.                                                     |
+| `addon/bootstrap.js`                       | Zotero bootstrap entrypoint; loads the IIFE bundle, threads rootURI.               |
+| `src/bootstrap.ts`                         | Plugin entrypoint; wires runtime, proxy lifecycle, onboarding probe.               |
+| `src/platform/zotero-runtime.ts`           | Runtime dependency graph and UI mounting.                                          |
+| `src/platform/proxy-lifecycle.ts`          | Headless lifecycle controller for the bundled llm-proxy subprocess.                |
+| `src/platform/wire-proxy-lifecycle.ts`     | Wires Subprocess + settings prefs + Node-binary auto-detect.                       |
+| `src/preferences/preset-profiles.ts`       | Preset dropdown table (Local Ollama / Codex / OpenAI / Custom).                    |
+| `src/preferences/provider-profile.ts`      | Independent chat/embed provider selectors + per-provider API keys.                 |
+| `src/preferences/model-discovery.ts`       | Live model-list probe per backend (Ollama, proxy, OpenAI, Gemini).                 |
+| `src/indexing/index-path.ts`               | Per-(provider, model) index filename rules + legacy back-compat.                   |
+| `src/indexing/index-storage.ts`            | JSON read/write, schemaVersion migration, in-memory parse cache.                   |
+| `src/indexing/index-search.ts`             | Cosine top-K retrieval (optional `scopedItemKey`); throws on dimension mismatch.   |
+| `src/indexing/per-source-chunks.ts`        | Per-source extraction: metadata / notes / per-page PDF text / non-PDF attachments. |
+| `src/ui/library-chat-view.ts`              | NotebookLM-style "Ask your library" dialog with chunk-scoped citation rendering.   |
+| `src/ui/citation-lookup.ts`                | Parses `[itemKey#chunkIndex]` tokens against a per-turn lookup table.              |
+| `src/platform/citation-open.ts`            | Resolves a citation click to `Zotero.Reader.open(attachmentId, { pageIndex })`.    |
+| `scripts/llm-proxy/server.mjs`             | Node HTTP service (Ollama wire protocol; codex/ollama backends).                   |
+| `scripts/package-xpi.mjs`                  | Stages `scripts/llm-proxy/` into `addon/llm-proxy/`, zips the XPI.                 |
+| `.github/workflows/e2e-cross-platform.yml` | Three-OS release-gate matrix with real Ollama + real Zotero.                       |
+| `docs/decisions/`                          | Architectural Decision Records for the major design decisions.                     |
 
 ## Navigation
 

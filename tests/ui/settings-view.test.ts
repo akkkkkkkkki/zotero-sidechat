@@ -164,7 +164,7 @@ describe("renderSettingsView", () => {
     );
   });
 
-  it("renders the diagnostics block with a found codex and missing claude (Bug B2)", () => {
+  it("renders the diagnostics block with a missing codex binary (Bug B2)", () => {
     const view = renderSettingsView({
       settings: createDefaultOllamaSettings(),
       indexStatus: { state: "idle", totalItems: 0, indexedItems: 0, failedItems: 0 },
@@ -175,8 +175,7 @@ describe("renderSettingsView", () => {
         serverScriptPath: "/abs/path/server.mjs",
         diagnostics: {
           binaries: {
-            codex: { path: "/opt/homebrew/bin/codex" },
-            claude: { path: null, searchedCount: 2 }
+            codex: { path: null, searchedCount: 2 }
           },
           path: {
             enrichment: {
@@ -189,17 +188,15 @@ describe("renderSettingsView", () => {
       }
     });
     const codexRow = view.querySelector<HTMLElement>('[data-role="proxy-binary-codex"]');
-    const claudeRow = view.querySelector<HTMLElement>('[data-role="proxy-binary-claude"]');
     const pathRow = view.querySelector<HTMLElement>('[data-role="proxy-path-source"]');
-    expect(codexRow?.dataset.found).toBe("true");
-    expect(codexRow?.textContent).toContain("/opt/homebrew/bin/codex");
-    expect(claudeRow?.dataset.found).toBe("false");
-    expect(claudeRow?.textContent).toMatch(/not found/u);
-    expect(claudeRow?.textContent).toContain("PROXY_CLAUDE_BIN");
-    expect(claudeRow?.textContent).toMatch(/Searched 2 directories/u);
+    expect(view.querySelectorAll('[data-role^="proxy-binary-"]')).toHaveLength(1);
+    expect(codexRow?.dataset.found).toBe("false");
+    expect(codexRow?.textContent).toMatch(/not found/u);
+    expect(codexRow?.textContent).toContain("PROXY_CODEX_BIN");
+    expect(codexRow?.textContent).toMatch(/Searched 2 directories/u);
     // The trimmed response (codex review #2) does NOT include the
     // searched paths — assert we don't leak $HOME via the row.
-    expect(claudeRow?.textContent).not.toContain("/usr/bin/claude");
+    expect(codexRow?.textContent).not.toContain("/usr/bin/codex");
     expect(pathRow?.textContent).toContain("/bin/zsh");
   });
 
@@ -660,7 +657,7 @@ describe("renderSettingsView providerProfile section", () => {
     expect(view.querySelector('[name="openaiApiKey"]')).toBeNull();
   });
 
-  it("renders chat + embed selectors and three password fields when providerProfile is supplied", () => {
+  it("renders chat + embed selectors and two password fields when providerProfile is supplied", () => {
     const view = renderSettingsView({
       settings: createDefaultOllamaSettings(),
       indexStatus: { state: "idle", totalItems: 0, indexedItems: 0, failedItems: 0 },
@@ -669,7 +666,6 @@ describe("renderSettingsView providerProfile section", () => {
         chatProvider: "ollama",
         embedProvider: "ollama",
         openaiApiKey: "",
-        anthropicApiKey: "",
         geminiApiKey: ""
       }
     });
@@ -680,7 +676,6 @@ describe("renderSettingsView providerProfile section", () => {
     expect(chat?.value).toBe("ollama");
     expect(embed?.value).toBe("ollama");
     expect(view.querySelector<HTMLInputElement>('[name="openaiApiKey"]')?.type).toBe("password");
-    expect(view.querySelector<HTMLInputElement>('[name="anthropicApiKey"]')?.type).toBe("password");
     expect(view.querySelector<HTMLInputElement>('[name="geminiApiKey"]')?.type).toBe("password");
   });
 
@@ -693,14 +688,10 @@ describe("renderSettingsView providerProfile section", () => {
         chatProvider: "ollama",
         embedProvider: "ollama",
         openaiApiKey: "",
-        anthropicApiKey: "",
         geminiApiKey: ""
       }
     });
     expect(view.querySelector<HTMLElement>('[data-provider-key-for="openai"]')?.hidden).toBe(true);
-    expect(view.querySelector<HTMLElement>('[data-provider-key-for="anthropic"]')?.hidden).toBe(
-      true
-    );
     expect(view.querySelector<HTMLElement>('[data-provider-key-for="gemini"]')?.hidden).toBe(true);
   });
 
@@ -713,34 +704,12 @@ describe("renderSettingsView providerProfile section", () => {
         chatProvider: "codex-api",
         embedProvider: "ollama",
         openaiApiKey: "sk-test",
-        anthropicApiKey: "",
         geminiApiKey: ""
       }
     });
     expect(view.querySelector<HTMLElement>('[data-provider-key-for="openai"]')?.hidden).toBe(false);
-    expect(view.querySelector<HTMLElement>('[data-provider-key-for="anthropic"]')?.hidden).toBe(
-      true
-    );
+    expect(view.querySelector<HTMLElement>('[data-provider-key-for="gemini"]')?.hidden).toBe(true);
     expect(view.querySelector<HTMLInputElement>('[name="openaiApiKey"]')?.value).toBe("sk-test");
-  });
-
-  it("shows Anthropic key row when chat provider is claude-api", () => {
-    const view = renderSettingsView({
-      settings: createDefaultOllamaSettings(),
-      indexStatus: { state: "idle", totalItems: 0, indexedItems: 0, failedItems: 0 },
-      providerProfile: {
-        ollama: createDefaultOllamaSettings(),
-        chatProvider: "claude-api",
-        embedProvider: "ollama",
-        openaiApiKey: "",
-        anthropicApiKey: "sk-ant",
-        geminiApiKey: ""
-      }
-    });
-    expect(view.querySelector<HTMLElement>('[data-provider-key-for="anthropic"]')?.hidden).toBe(
-      false
-    );
-    expect(view.querySelector<HTMLInputElement>('[name="anthropicApiKey"]')?.value).toBe("sk-ant");
   });
 
   it("shows the Gemini key row when embed provider is gemini", () => {
@@ -752,7 +721,6 @@ describe("renderSettingsView providerProfile section", () => {
         chatProvider: "ollama",
         embedProvider: "gemini",
         openaiApiKey: "",
-        anthropicApiKey: "",
         geminiApiKey: "gem-key"
       }
     });
@@ -772,7 +740,6 @@ describe("renderSettingsView providerProfile section", () => {
         chatProvider: "ollama",
         embedProvider: "ollama",
         openaiApiKey: "",
-        anthropicApiKey: "",
         geminiApiKey: ""
       },
       proxy: {
@@ -813,7 +780,6 @@ describe("renderSettingsView providerProfile section", () => {
         chatProvider: "ollama",
         embedProvider: "ollama",
         openaiApiKey: "",
-        anthropicApiKey: "",
         geminiApiKey: ""
       }
     });

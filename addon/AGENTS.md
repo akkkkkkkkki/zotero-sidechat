@@ -15,7 +15,6 @@ addon/
     server.mjs, server.d.mts
     backends/
       codex.mjs, codex.d.mts
-      claude.mjs, claude.d.mts
       ollama.mjs, ollama.d.mts
 ```
 

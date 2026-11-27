@@ -7,12 +7,11 @@
  *
  *   - ollama   GET ${url}/api/tags                 → models[].name
  *   - openai   GET ${url}/models  (Bearer auth)    → data[].id
- *   - anthropic GET ${url}/models (x-api-key auth) → data[].id
  *   - gemini   GET ${url}/models?key=${apiKey}     → models[].name (strip "models/")
  *   - proxy    GET ${proxyUrl}/api/tags            → models[].name
  *
  * The plugin uses Ollama's wire format on the proxy routes (codex /
- * claude / ollama), so any URL pointing at the proxy uses the Ollama
+ * ollama), so any URL pointing at the proxy uses the Ollama
  * discovery path regardless of which backend ultimately serves chat.
  *
  * All probes share a 1500ms timeout. Failures return `{ok: false,
@@ -29,14 +28,14 @@ export type DiscoveryFetch = (
   json(): Promise<unknown>;
 }>;
 
-export type DiscoveryBackendKind = "ollama" | "proxy" | "openai" | "anthropic" | "gemini";
+export type DiscoveryBackendKind = "ollama" | "proxy" | "openai" | "gemini";
 
 export type DiscoveryRequest = {
   /** Which API style to probe. */
   readonly backend: DiscoveryBackendKind;
   /**
    * Base URL for URL-based backends (ollama/proxy). Direct-API backends
-   * use this as the OpenAI/Anthropic/Gemini root; the helper appends
+   * use this as the OpenAI/Gemini root; the helper appends
    * the correct path for each style.
    */
   readonly url: string;
@@ -49,7 +48,7 @@ export type DiscoveryRequest = {
    * Optional accessor for the bundled-proxy bearer header. When the URL
    * targets the local LLM proxy the closure returns an Authorization
    * header; for every other URL (real Ollama daemon, direct OpenAI/
-   * Anthropic/Gemini) it returns undefined and the probe sends no bearer.
+   * Gemini) it returns undefined and the probe sends no bearer.
    * Without this, listing models against the proxy returns 401 because
    * the proxy enforces bearer auth on every route (`/api/tags` included).
    */
@@ -159,16 +158,6 @@ export async function discoverModels(request: DiscoveryRequest): Promise<Discove
         fetchUrl = `${url}/models`;
         headers = { Authorization: `Bearer ${request.apiKey ?? ""}` };
         break;
-      case "anthropic":
-        if ((request.apiKey ?? "").length === 0) {
-          return { ok: false, message: "API key required to list models." };
-        }
-        fetchUrl = `${url}/models`;
-        headers = {
-          "x-api-key": request.apiKey ?? "",
-          "anthropic-version": "2023-06-01"
-        };
-        break;
       case "gemini":
         if ((request.apiKey ?? "").length === 0) {
           return { ok: false, message: "API key required to list models." };
@@ -195,7 +184,6 @@ export async function discoverModels(request: DiscoveryRequest): Promise<Discove
         models = parseOllamaModels(payload);
         break;
       case "openai":
-      case "anthropic":
         models = parseOpenAIModels(payload);
         break;
       case "gemini":
@@ -219,7 +207,7 @@ export async function discoverModels(request: DiscoveryRequest): Promise<Discove
  * Direct-API providers map straight to their canonical style; CLI
  * providers route through the proxy.
  */
-export type ChatProviderKind = "ollama" | "codex-cli" | "claude-cli" | "codex-api" | "claude-api";
+export type ChatProviderKind = "ollama" | "codex-cli" | "codex-api";
 export type EmbedProviderKind = "ollama" | "openai" | "gemini";
 
 export function backendForChatProvider(kind: ChatProviderKind): DiscoveryBackendKind {
@@ -227,12 +215,9 @@ export function backendForChatProvider(kind: ChatProviderKind): DiscoveryBackend
     case "ollama":
       return "ollama";
     case "codex-cli":
-    case "claude-cli":
       return "proxy";
     case "codex-api":
       return "openai";
-    case "claude-api":
-      return "anthropic";
   }
 }
 

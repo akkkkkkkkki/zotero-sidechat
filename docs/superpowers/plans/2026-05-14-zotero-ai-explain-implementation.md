@@ -56,7 +56,6 @@ src/
     adapters/
       openai-responses.ts         # OpenAI native Responses adapter
       openai-compatible.ts        # /v1/chat/completions compatible adapter
-      anthropic.ts                # Anthropic native adapter
       gemini.ts                   # Gemini native adapter
       custom-http.ts              # Template-constrained custom HTTP adapter
       local-agent-bridge.ts       # Opt-in local bridge adapter
@@ -122,7 +121,6 @@ import type { SelectionContext } from "../selection/selection-context.js";
 export type ProviderKind =
   | "openai-responses"
   | "openai-compatible"
-  | "anthropic"
   | "gemini"
   | "custom-http"
   | "local-agent-bridge";
@@ -324,7 +322,7 @@ const profile = (kind: ProviderProfile["kind"], id = kind): ProviderProfile => (
   displayName: id,
   kind,
   baseUrl:
-    kind === "openai-responses" || kind === "anthropic" || kind === "gemini"
+    kind === "openai-responses" || kind === "gemini"
       ? null
       : "http://localhost:11434",
   model: "test-model",
@@ -347,7 +345,6 @@ describe("createProviderRegistry", () => {
     const registry = createProviderRegistry([
       provider("openai-responses"),
       provider("openai-compatible"),
-      provider("anthropic"),
       provider("gemini"),
       provider("custom-http"),
       provider("local-agent-bridge")
@@ -356,7 +353,6 @@ describe("createProviderRegistry", () => {
     for (const kind of [
       "openai-responses",
       "openai-compatible",
-      "anthropic",
       "gemini",
       "custom-http",
       "local-agent-bridge"
@@ -1133,7 +1129,6 @@ git commit -m "feat: add sidebar follow-up controller"
 - Create: `src/providers/stream-events.ts`
 - Create: `src/providers/adapters/openai-responses.ts`
 - Create: `src/providers/adapters/openai-compatible.ts`
-- Create: `src/providers/adapters/anthropic.ts`
 - Create: `src/providers/adapters/gemini.ts`
 - Create: `src/providers/adapters/custom-http.ts`
 - Create: `src/providers/adapters/local-agent-bridge.ts`
@@ -1200,7 +1195,6 @@ Add the remaining adapter tests as explicit files with these payloads and expect
 | Test File                                             | Provider Factory                 | Sample Payload                                                                                                       | Required Expectation                                                          |
 | ----------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `tests/providers/adapters/openai-responses.test.ts`   | `createOpenAIResponsesProvider`  | `data: {"type":"response.output_text.delta","delta":"Hi"}\n\ndata: {"type":"response.completed"}\n\n`                | Events include `{ type: "delta", text: "Hi" }` and `{ type: "message_end" }`. |
-| `tests/providers/adapters/anthropic.test.ts`          | `createAnthropicProvider`        | `event: content_block_delta\ndata: {"delta":{"type":"text_delta","text":"Hi"}}\n\nevent: message_stop\ndata: {}\n\n` | Events include `{ type: "delta", text: "Hi" }` and `{ type: "message_end" }`. |
 | `tests/providers/adapters/gemini.test.ts`             | `createGeminiProvider`           | `[{"candidates":[{"content":{"parts":[{"text":"Hi"}]}}]}]`                                                           | Events include `{ type: "delta", text: "Hi" }` and `{ type: "message_end" }`. |
 | `tests/providers/adapters/custom-http.test.ts`        | `createCustomHttpProvider`       | `{"text":"Hi"}`                                                                                                      | Events include `{ type: "delta", text: "Hi" }` and `{ type: "message_end" }`. |
 | `tests/providers/adapters/local-agent-bridge.test.ts` | `createLocalAgentBridgeProvider` | `{"event":"delta","text":"Hi"}\n{"event":"done"}\n`                                                                  | Events include `{ type: "delta", text: "Hi" }` and `{ type: "message_end" }`. |
@@ -1861,7 +1855,7 @@ git commit -m "feat: add reader explain ui surfaces"
       Zotero 8 application.
 - [ ] Update `.forge/learnings.jsonl` with any novel Zotero 8 integration or provider-streaming
       patterns.
-- [ ] Update README and `CLAUDE.md` if the implementation changes commands, architecture, or file
+- [ ] Update README and `AGENTS.md` if the implementation changes commands, architecture, or file
       layout.
 
 ## Plan Self-Review

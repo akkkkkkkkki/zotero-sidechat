@@ -43,7 +43,7 @@ export { LLM_PROXY_AUTH_TOKEN_ENV } from "../../scripts/llm-proxy/protocol-const
  * Shape returned by the proxy's `GET /api/diagnostics` route. Mirrors the
  * JSON shape produced by `scripts/llm-proxy/server.mjs`. Used to drive
  * the "Discovered binaries" block in the settings dialog so the user can
- * see at a glance whether the proxy found codex / claude on PATH.
+ * see at a glance whether the proxy found codex on PATH.
  *
  * Codex review #2 trimmed the response to reduce local-info leak: we
  * no longer surface the full `process.env.PATH` or the per-attempt
@@ -58,7 +58,6 @@ export type BinaryDiagnostics =
 export type ProxyDiagnostics = {
   readonly binaries: {
     readonly codex: BinaryDiagnostics;
-    readonly claude: BinaryDiagnostics;
   };
   readonly path: {
     readonly enrichment: {
@@ -76,7 +75,7 @@ export type ProxyDiagnostics = {
  *
  * Accepts an optional `headers` map so wire-proxy-lifecycle can attach
  * the bearer token it minted at spawn time (the proxy's `/api/diagnostics`
- * is bearer-gated to avoid leaking codex/claude binary paths to other
+ * is bearer-gated to avoid leaking codex binary paths to other
  * local processes). When the proxy is running in no-auth mode the
  * caller simply omits the header.
  */
@@ -111,9 +110,9 @@ export const PROXY_PORT_PREF = "extensions.zotero-ai-explain.proxy-port";
 export const PROXY_AUTOSTART_PREF = "extensions.zotero-ai-explain.proxy-autostart";
 /**
  * Opt-OUT pref for the proxy's live-config discovery flow (AC-21).
- * The proxy reads `~/.codex/config.toml` and `~/.claude/settings.json`
- * for the user's real model list — without it the dropdown can only
- * surface the single hardcoded fallback name per backend.
+ * The proxy reads `~/.codex/config.toml` for the user's real model
+ * list — without it the dropdown can only surface the single hardcoded
+ * fallback name per backend.
  *
  * Pref values:
  *   - missing / `"true"` / `"always"` → wiring passes
@@ -507,7 +506,7 @@ export type ProxyState = {
    * after a successful start when a `diagnosticsFetch` is supplied.
    * Omitted when the fetch is absent or the diagnostics call failed.
    * The settings dialog renders the "Discovered binaries" block from
-   * this so the user can verify codex / claude were found.
+   * this so the user can verify codex was found.
    */
   readonly diagnostics?: ProxyDiagnostics;
 };
@@ -633,9 +632,9 @@ export function wireProxyLifecycle(deps: WireProxyLifecycleDeps): WiredProxy {
   let exitUnsub = lifecycle.onExit(handleExit);
 
   function readConsentEnv(): Readonly<Record<string, string>> | undefined {
-    // AC-21: default to "allow" when the pref is unset so the codex /
-    // claude proxy backends serve the user's REAL configured models
-    // (from ~/.codex/config.toml and ~/.claude/settings.json) instead
+    // AC-21: default to "allow" when the pref is unset so the codex
+    // proxy backend serves the user's REAL configured models
+    // (from ~/.codex/config.toml) instead
     // of a stale hardcoded list. The pref's only meaningful "off"
     // value is "never" — users who explicitly opt out of config reads
     // set it via settings and get the BUILTIN fallback list instead.
@@ -724,7 +723,7 @@ export function wireProxyLifecycle(deps: WireProxyLifecycleDeps): WiredProxy {
    * Build the headers needed to talk to OUR running proxy. When we have
    * a bearer token, attach it so the proxy's auth gate accepts the
    * request; the proxy's `/api/diagnostics` is bearer-gated to avoid
-   * leaking codex/claude binary paths to other local processes. When
+   * leaking codex binary paths to other local processes. When
    * we're in no-auth mode (or pre-spawn) we omit the header.
    */
   function proxyHeaders(): Readonly<Record<string, string>> | undefined {
@@ -1051,7 +1050,7 @@ export function wireProxyLifecycle(deps: WireProxyLifecycleDeps): WiredProxy {
 
   // ---- Auto-start ----
   // User requirement: the proxy should be ready when the dialog opens
-  // so the codex / claude presets just work. The autostart pref now
+  // so the codex preset just works. The autostart pref now
   // defaults to ON; users opt OUT by setting it to "false" via the
   // settings dialog's "Start on Zotero launch" toggle.
   const autoStartPref = deps.prefs?.get(PROXY_AUTOSTART_PREF)?.trim();

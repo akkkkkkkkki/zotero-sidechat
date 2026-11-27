@@ -35,7 +35,7 @@ src/
     provider-profile.ts          # ChatProvider + EmbedProvider + per-provider API keys
     provider-profile-store.ts, provider-profile-validation.ts
     ollama-profile.ts            # Split chat/embed URLs (legacy baseUrl preserved)
-    preset-profiles.ts           # Local Ollama / Codex / Claude / OpenAI / Anthropic / Custom
+    preset-profiles.ts           # Local Ollama / Codex / OpenAI / Custom
     model-discovery.ts           # Live model-list probe per backend
     onboarding-state.ts          # First-run dialog pref
   providers/
@@ -45,7 +45,6 @@ src/
       ollama.ts                  # Chat (NDJSON) + embed against Ollama / proxy; accepts an optional `getProxyAuthHeader(baseUrl)` dep that conditionally adds `Authorization: Bearer <token>` when the request targets the bundled proxy prefix
       openai-chat.ts             # SSE chat-completions against OpenAI
       openai-embed.ts            # OpenAI embeddings + dim cross-check
-      claude-api.ts              # Direct Anthropic /v1/messages with SSE parser
       gemini-embed.ts            # Gemini batchEmbedContents
   secrets/
     secret-resolver.ts, secret-types.ts   # Secret references instead of raw API keys

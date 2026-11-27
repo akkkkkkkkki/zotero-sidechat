@@ -7,10 +7,8 @@ import { paperDocument } from "./backends/paper-document.mjs";
  * point at this proxy unchanged. Routes:
  *
  *   POST /codex/api/chat   → Codex CLI backend (multi-turn via session_id)
- *   POST /claude/api/chat  → Claude Code CLI backend (multi-turn via --resume)
  *   POST /ollama/api/chat  → Passthrough to a real Ollama daemon
  *   GET  /codex/api/tags   → Hard-coded list of Codex model identifiers
- *   GET  /claude/api/tags  → Hard-coded list of Claude model identifiers
  *   GET  /ollama/api/tags  → Forwarded from the real Ollama daemon
  *   GET  /api/tags         → Union of the above (Zotero default discovery path)
  *
@@ -22,7 +20,6 @@ import { paperDocument } from "./backends/paper-document.mjs";
  * To point the Zotero plugin at it, set the Ollama provider profile's
  * Base URL to one of:
  *   http://127.0.0.1:11400/codex
- *   http://127.0.0.1:11400/claude
  *   http://127.0.0.1:11400/ollama
  *
  * The plugin appends `/api/chat` and `/api/embed` itself.
@@ -33,7 +30,6 @@ import { createServer } from "node:http";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { createClaudeBackend } from "./backends/claude.mjs";
 import { createPaperCodexBackend } from "./backends/codex-paper.mjs";
 import { createCodexBackend } from "./backends/codex.mjs";
 import { createOllamaBackend } from "./backends/ollama.mjs";
@@ -290,7 +286,7 @@ function nowIso() {
 
 /**
  * Build the trimmed /api/diagnostics representation for one binary
- * lookup (codex / claude). When the binary was found we return the
+ * lookup (codex). When the binary was found we return the
  * resolved path — that's the most useful signal for the UI and the
  * least sensitive piece of information. When it's MISSING we return a
  * count of directories searched so the settings dialog can say
@@ -309,7 +305,6 @@ export function summarizeBinaryLookup(lookup) {
 /**
  * @param {object} [deps]
  * @param {ReturnType<typeof createCodexBackend>} [deps.codexBackend]
- * @param {ReturnType<typeof createClaudeBackend>} [deps.claudeBackend]
  * @param {ReturnType<typeof createOllamaBackend>} [deps.ollamaBackend]
  * @param {import("./path-discovery.mjs").PathEnrichmentResult} [deps.pathEnrichment]
  *   Optional pre-computed result of `enrichEnvironmentPath`. Surfaced
@@ -394,14 +389,12 @@ export function createProxyServer(deps = {}) {
     return true;
   }
 
-  // Resolve absolute paths for codex/claude up-front so /api/diagnostics
+  // Resolve the absolute path for codex up-front so /api/diagnostics
   // can report them. The backends still call spawn() at run time; passing
   // the resolved path here also makes the spawn fail predictably when the
   // binary is missing (the error event's spawnfile is the full path).
   const codexBin = process.env.PROXY_CODEX_BIN ?? process.env.CODEX_BINARY;
-  const claudeBin = process.env.PROXY_CLAUDE_BIN ?? process.env.CLAUDE_BINARY;
   const codexLookup = findBinary("codex", { override: codexBin });
-  const claudeLookup = findBinary("claude", { override: claudeBin });
   // Codex review final residual: when a user explicitly pinned
   // PROXY_CODEX_BIN to a path that isn't executable, findBinary
   // correctly reports path:null in /api/diagnostics — but we MUST
@@ -412,10 +405,6 @@ export function createProxyServer(deps = {}) {
   // the failure message matches what they typed.
   const codexCmdOverride =
     typeof codexBin === "string" && codexBin.trim().length > 0 ? codexBin.trim() : codexLookup.path;
-  const claudeCmdOverride =
-    typeof claudeBin === "string" && claudeBin.trim().length > 0
-      ? claudeBin.trim()
-      : claudeLookup.path;
   const codexBackend =
     deps.codexBackend ??
     createCodexBackend({
@@ -429,25 +418,16 @@ export function createProxyServer(deps = {}) {
     createPaperCodexBackend({
       ...(codexCmdOverride ? { codexCommand: codexCmdOverride } : {})
     });
-  const claudeBackend =
-    deps.claudeBackend ??
-    createClaudeBackend({
-      ...(claudeCmdOverride !== null ? { claudeCommand: claudeCmdOverride } : {}),
-      defaultModel: process.env.CLAUDE_DEFAULT_MODEL,
-      idleTimeoutMs: readEnvInt("CLAUDE_IDLE_TIMEOUT_MS", 60_000),
-      hardTimeoutMs: readEnvInt("CLAUDE_HARD_TIMEOUT_MS", 300_000)
-    });
   const binaryDiscovery = {
-    codex: codexLookup,
-    claude: claudeLookup
+    codex: codexLookup
   };
   const ollamaBackend =
     deps.ollamaBackend ?? createOllamaBackend({ baseUrl: process.env.OLLAMA_BASE_URL });
 
   /**
-   * Shared CLI-backend chat handler used by both /codex and /claude. Both
-   * backends expose the same `runTurn` Ollama-NDJSON-via-onEvent surface, so
-   * the HTTP wrapper is identical apart from which backend is invoked.
+   * Shared CLI-backend chat handler used by /codex/api/chat and
+   * /codex/api/paper-chat. The backend exposes a `runTurn`
+   * Ollama-NDJSON-via-onEvent surface that this wrapper adapts to HTTP.
    */
   async function handleCliBackendChat(req, res, backend, imageRoute = false) {
     const raw = await readBody(req, res, imageRoute ? 8 * 1_048_576 : MAX_BODY_BYTES);
@@ -564,10 +544,6 @@ export function createProxyServer(deps = {}) {
     return handleCliBackendChat(req, res, codexBackend);
   }
 
-  function handleClaudeChat(req, res) {
-    return handleCliBackendChat(req, res, claudeBackend);
-  }
-
   async function handleOllamaChat(req, res) {
     const raw = await readBody(req, res);
     // Quick sanity: still POST JSON; but we forward verbatim regardless.
@@ -636,10 +612,6 @@ export function createProxyServer(deps = {}) {
     writeJson(res, 200, { models: codexBackend.tags() });
   }
 
-  async function handleClaudeTags(_req, res) {
-    writeJson(res, 200, { models: claudeBackend.tags() });
-  }
-
   async function handleOllamaTags(_req, res) {
     const tags = await ollamaBackend.tags();
     writeJson(res, 200, tags);
@@ -648,7 +620,7 @@ export function createProxyServer(deps = {}) {
   async function handleCombinedTags(req, res) {
     const ollama = await ollamaBackend.tags();
     const ollamaModels = Array.isArray(ollama.models) ? ollama.models : [];
-    const merged = [...ollamaModels, ...codexBackend.tags(), ...claudeBackend.tags()];
+    const merged = [...ollamaModels, ...codexBackend.tags()];
     writeJson(res, 200, { models: merged });
   }
 
@@ -685,11 +657,6 @@ export function createProxyServer(deps = {}) {
           await handleCodexChat(req, res);
           return;
         }
-        if (method === "POST" && url === "/claude/api/chat") {
-          if (!enforceBearerPolicy(req, res)) return;
-          await handleClaudeChat(req, res);
-          return;
-        }
         if (method === "POST" && url === "/ollama/api/chat") {
           if (!enforceBearerPolicy(req, res)) return;
           await handleOllamaChat(req, res);
@@ -709,10 +676,6 @@ export function createProxyServer(deps = {}) {
           if (!enforceBearerPolicy(req, res)) return;
           return handleCodexTags(req, res);
         }
-        if (method === "GET" && url === "/claude/api/tags") {
-          if (!enforceBearerPolicy(req, res)) return;
-          return handleClaudeTags(req, res);
-        }
         if (method === "GET" && url === "/ollama/api/tags") {
           if (!enforceBearerPolicy(req, res)) return;
           return handleOllamaTags(req, res);
@@ -728,14 +691,6 @@ export function createProxyServer(deps = {}) {
           writeJson(res, 501, {
             error:
               "Codex backend does not support embeddings. Use the /ollama route or a remote embedding provider."
-          });
-          return;
-        }
-        if (method === "POST" && url === "/claude/api/embed") {
-          if (!enforceBearerPolicy(req, res)) return;
-          writeJson(res, 501, {
-            error:
-              "Claude backend does not support embeddings. Use the /ollama route or a remote embedding provider."
           });
           return;
         }
@@ -758,8 +713,8 @@ export function createProxyServer(deps = {}) {
           return;
         }
         if (method === "GET" && url === "/api/diagnostics") {
-          // Bearer-gated: the diagnostics payload leaks codex/claude
-          // binary paths, which we don't want to hand to other local
+          // Bearer-gated: the diagnostics payload leaks the codex
+          // binary path, which we don't want to hand to other local
           // processes on the machine. The plugin sends the bearer
           // explicitly from `wire-proxy-lifecycle.ts:fetchDiagnostics`.
           if (!enforceBearerPolicy(req, res)) return;
@@ -779,8 +734,7 @@ export function createProxyServer(deps = {}) {
           // exposing usernames.
           writeJson(res, 200, {
             binaries: {
-              codex: summarizeBinaryLookup(binaryDiscovery.codex),
-              claude: summarizeBinaryLookup(binaryDiscovery.claude)
+              codex: summarizeBinaryLookup(binaryDiscovery.codex)
             },
             path: {
               enrichment:
@@ -841,10 +795,8 @@ export function createProxyServer(deps = {}) {
             name: "zotero-ai-llm-proxy",
             routes: [
               "POST /codex/api/chat",
-              "POST /claude/api/chat",
               "POST /ollama/api/chat",
               "GET /codex/api/tags",
-              "GET /claude/api/tags",
               "GET /ollama/api/tags",
               "GET /api/tags",
               "GET /api/diagnostics",
@@ -882,7 +834,6 @@ export function createProxyServer(deps = {}) {
   return {
     server,
     codexBackend,
-    claudeBackend,
     ollamaBackend,
     listen(port) {
       return new Promise((resolve, reject) => {
@@ -981,7 +932,7 @@ if (isDirect) {
   // Bug B2: macOS GUI apps (Zotero, Firefox) spawn the proxy with the
   // minimal `PATH=/usr/bin:/bin:/usr/sbin:/sbin` — no Homebrew, no
   // /usr/local, no asdf, no cargo. Discover the user's real login-shell
-  // PATH and merge it in BEFORE we resolve codex/claude binaries. The
+  // PATH and merge it in BEFORE we resolve the codex binary. The
   // discovery is best-effort and never blocks: a broken .zshrc or an
   // unknown shell falls back to a static list of common prefixes.
   enrichEnvironmentPath().then(
@@ -997,8 +948,6 @@ if (isDirect) {
           console.log(`zotero-ai-llm-proxy listening on http://127.0.0.1:${String(actual)}`);
 
           console.log(`  /codex   → Codex CLI (multi-turn session_id resume)`);
-
-          console.log(`  /claude  → Claude Code CLI (multi-turn --resume)`);
 
           console.log(`  /ollama  → ${proxy.ollamaBackend.baseUrl}`);
         },

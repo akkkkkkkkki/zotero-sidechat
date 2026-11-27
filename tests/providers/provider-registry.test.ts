@@ -7,10 +7,7 @@ const profile = (kind: ProviderProfile["kind"], id = kind): ProviderProfile => (
   id,
   displayName: id,
   kind,
-  baseUrl:
-    kind === "openai-responses" || kind === "anthropic" || kind === "gemini"
-      ? null
-      : "http://localhost:11434",
+  baseUrl: kind === "openai-responses" || kind === "gemini" ? null : "http://localhost:11434",
   model: "test-model",
   secret: { kind: "none" },
   sendMode: kind === "openai-compatible" || kind === "ollama" ? "local" : "remote",
@@ -33,7 +30,6 @@ describe("createProviderRegistry", () => {
       provider("ollama"),
       provider("openai-responses"),
       provider("openai-compatible"),
-      provider("anthropic"),
       provider("gemini"),
       provider("custom-http"),
       provider("local-agent-bridge")
@@ -43,7 +39,6 @@ describe("createProviderRegistry", () => {
       "ollama",
       "openai-responses",
       "openai-compatible",
-      "anthropic",
       "gemini",
       "custom-http",
       "local-agent-bridge"

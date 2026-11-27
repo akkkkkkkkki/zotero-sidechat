@@ -1,4 +1,3 @@
-import type { ClaudeBackend } from "./backends/claude.d.mts";
 import type { CodexBackend } from "./backends/codex.d.mts";
 import type { OllamaBackend } from "./backends/ollama.d.mts";
 import type { PathEnrichmentResult } from "./path-discovery.d.mts";
@@ -15,10 +14,6 @@ export type ProxyServerDeps = {
     tags?: CodexBackend["tags"];
     runTurn?: CodexBackend["runTurn"];
   };
-  readonly claudeBackend?: Partial<ClaudeBackend> & {
-    tags?: ClaudeBackend["tags"];
-    runTurn?: ClaudeBackend["runTurn"];
-  };
   readonly ollamaBackend?: Partial<OllamaBackend> & { baseUrl?: string };
   /**
    * Optional pre-computed PATH enrichment result. When present, the
@@ -31,7 +26,6 @@ export type ProxyServerDeps = {
 export type ProxyServer = {
   readonly server: import("node:http").Server;
   readonly codexBackend: CodexBackend;
-  readonly claudeBackend: ClaudeBackend;
   readonly ollamaBackend: OllamaBackend;
   listen(port: number): Promise<number>;
   close(): Promise<void>;
