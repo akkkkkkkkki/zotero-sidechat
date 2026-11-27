@@ -49,19 +49,14 @@
 
 ![划词翻译设置](docs/assets/translate-settings.png)
 
-## 安装与前置环境
+## 安装
 
-- **前置环境**：Zotero 8–10、Node.js 22.13+、Poppler（macOS 可运行
-  `brew install poppler`）；若使用 Codex 模式需先完成本机 Codex CLI 登录。
-- **XPI 安装**：下载 [Releases](https://github.com/akkkkkkkkki/zotero-sidechat/releases) 中的
-  `.xpi`（或本地运行 `npm ci && npm run build && npm run package`
-  生成），在 Zotero「工具 → 插件 → 齿轮 → 从文件安装插件」导入并重启。
-- **Codex 自动安装**：也可以直接让 Codex 按 [安装指南](docs/INSTALL.md)
-  自动检查依赖、构建并安装到本机 Zotero。
+把这句话发给 **Codex**：
 
-[详细使用指南](docs/USAGE.md) · [安装指南](docs/INSTALL.md) ·
-[模型与阅读设置](docs/PAPER-SETTINGS.md) · [常见问题](docs/TROUBLESHOOTING.md) ·
-[数据与隐私](docs/PRIVACY.md) · [更新记录](CHANGELOG.md)
+> 请帮我安装 https://github.com/akkkkkkkkki/zotero-sidechat
+> 到本机 Zotero，按照仓库 docs/INSTALL.md 检查依赖、构建安装并配置 Codex 文章聊天，保留已有文献、设置和对话。
+
+安装完成并重启 Zotero 后，打开 PDF →「工具 → SideChat」→ 新建对话即可开始提问。
 
 ## TODO
 

@@ -34,7 +34,7 @@ npm run package
 ## 发布新版本
 
 1. 修改 `package.json`、`package-lock.json`（包括根包版本）及 `addon/manifest.json`，保持版本一致。
-2. 更新 CHANGELOG，并完成 `npm run verify`、构建、打包及真实 Zotero 冒烟检查。
+2. 完成 `npm run verify`、构建、打包及真实 Zotero 冒烟检查。
 3. 提交修改后创建对应版本的 tag，例如 `git tag v0.5.0`，然后 `git push origin v0.5.0`。
 4. GitHub Release 工作流重新检查并打包，生成 **Draft Release**。
 5. 检查 XPI、更新元数据和说明，确认有权分发后再手动发布。
