@@ -44,6 +44,10 @@
 
 ![笔记摘录跳回原文选段](docs/assets/note-jump.gif)
 
+选中 AI 回答内容，同样可以插入到笔记中的指定位置：
+
+![选中回答插入笔记](docs/assets/insert-answer-note.gif)
+
 ### 划词翻译
 
 选中单词自动显示释义，长句点击「翻译」按需翻译：
