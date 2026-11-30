@@ -1,0 +1,32 @@
+name: Bug report / 问题反馈
+description: Report a reproducible SideChat problem / 反馈可复现的问题
+title: "[Bug] "
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened / 发生了什么
+      description: Describe the expected result and actual result. / 描述预期和实际结果。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps / 复现步骤
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions / 版本
+      description:
+        SideChat version, Zotero version, operating system. / 插件版本、Zotero 版本、操作系统。
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic log / 诊断日志
+      description:
+        After reproducing, open the chat composer menu → 诊断日志 → 导出日志, then attach the JSON
+        file here. Logs contain operation states, not paper/chat/note contents or keys. Please do
+        not attach credentials or private content. / 复现后从聊天框「··· → 诊断日志 →
+        导出日志」导出，并将 JSON 文件拖到这里；也可以粘贴复制的日志。

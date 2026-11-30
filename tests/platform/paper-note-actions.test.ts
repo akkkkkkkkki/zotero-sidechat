@@ -48,16 +48,21 @@ function fixture(focused = true) {
     saveSync: saved
   };
   let editors = [editor];
+  const accepts = vi.fn(
+    (e: PaperNoteEditor, p: PaperIdentity) => e._item?.libraryID === p.libraryID
+  );
+  const diagnostic = vi.fn();
   const copy = vi.fn(),
     currentEditor = vi.fn<() => PaperNoteEditor | null>().mockReturnValue(null),
     openNote = vi.fn<(id: number) => Promise<void>>().mockResolvedValue(undefined),
     openNotes = vi.fn();
   const actions = createPaperNoteActions({
+    diagnostic,
     window: () => window,
     editors: () => editors,
     currentEditor,
     currentPaper: () => current,
-    accepts: (e, p) => e._item?.libraryID === p.libraryID,
+    accepts,
     copy,
     openNotes,
     openNote,
@@ -69,6 +74,8 @@ function fixture(focused = true) {
   actions.start();
   return {
     actions,
+    diagnostic,
+    accepts,
     saved,
     paper,
     core,
@@ -103,6 +110,35 @@ function fixture(focused = true) {
   };
 }
 describe("native note selection actions", () => {
+  it("records why insertion was refused without logging excerpt content", () => {
+    const f = fixture(false);
+    f.actions.add({ paper: f.paper, text: "PRIVATE EXCERPT" });
+    document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
+    expect(f.diagnostic).toHaveBeenCalledWith("note.no_target", { explicit: true, editorCount: 1 });
+    expect(JSON.stringify(f.diagnostic.mock.calls)).not.toContain("PRIVATE EXCERPT");
+  });
+
+  it("allows an explicitly selected note from another paper but never inserts there automatically", () => {
+    const f = fixture();
+    f.accepts.mockReturnValue(false);
+    f.actions.add({ paper: f.paper, text: "cross-paper excerpt" });
+    expect(f.core.insertHTML).not.toHaveBeenCalled();
+    f.locate(9);
+    document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
+    expect(f.core.insertHTML).toHaveBeenCalledWith(9, "<p>cross-paper excerpt</p>");
+    expect(f.saved).toHaveBeenCalledTimes(1);
+  });
+
+  it("still rejects explicit insertion into a read-only note from another paper", () => {
+    const f = fixture();
+    f.accepts.mockReturnValue(false);
+    f.actions.add({ paper: f.paper, text: "excerpt" });
+    f.locate(9);
+    f.editor._readOnly = true;
+    document.querySelector<HTMLButtonElement>('[data-action="insert-note-here"]')?.click();
+    expect(f.core.insertHTML).not.toHaveBeenCalled();
+  });
+
   it("opens the inserted note even after the current paper and editor change", async () => {
     const f = fixture();
     f.actions.add({ paper: f.paper, text: "excerpt" });

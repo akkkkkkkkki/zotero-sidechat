@@ -1,3 +1,5 @@
+import { createPluginDiagnostics } from "./plugin-diagnostics.js";
+import { showPluginDiagnostics } from "../ui/plugin-diagnostics-view.js";
 import { apiBaseUrl, type PaperSettings } from "../preferences/paper-settings.js";
 import { paperModelScope, paperChatModel } from "../conversation/paper-chat-model.js";
 import { validPaperImages, type PaperImage } from "../conversation/paper-image.js";
@@ -55,6 +57,8 @@ type NativeContainer = Element & {
 
 export type PaperChatHost = {
   debug(message: string): void;
+  version?: string;
+  File?: { reveal(path: string): Promise<void> };
   getMainWindow(): Window & typeof globalThis & { Zotero_Tabs?: { selectedID: string } };
   DataDirectory?: { dir: string };
   Utilities?: { Internal?: { copyTextToClipboard(text: string): void } };
@@ -220,6 +224,51 @@ export function createPaperChats(deps: {
   const io = deps.io ?? (globalThis as unknown as { IOUtils?: PaperChatIO }).IOUtils;
   if (!manager || !z.Items || (!deps.store && (!io || !z.DataDirectory?.dir))) return null;
   const items = z.Items;
+  const logDirectory = z.DataDirectory?.dir
+    ? `${z.DataDirectory.dir}/ai-explain/diagnostics`
+    : null;
+  const diagnostics = createPluginDiagnostics(
+    io && logDirectory
+      ? {
+          read: async () => new TextDecoder().decode(await io.read(`${logDirectory}/recent.json`)),
+          write: async (text) => {
+            await io.makeDirectory(logDirectory, { createAncestors: true, ignoreExisting: true });
+            await io.writeUTF8(`${logDirectory}/recent.tmp`, text, { flush: true });
+            await io.move(`${logDirectory}/recent.tmp`, `${logDirectory}/recent.json`, {
+              noOverwrite: false
+            });
+          }
+        }
+      : undefined
+  );
+  diagnostics.record("startup");
+  const openDiagnostics = (): void => {
+    showPluginDiagnostics(z.getMainWindow().document, {
+      exportFile: async () => {
+        if (!io || !logDirectory || !z.File) throw new Error("Export unavailable");
+        const report = await diagnostics.exportReport(z.version);
+        await io.makeDirectory(logDirectory, { createAncestors: true, ignoreExisting: true });
+        const path = `${logDirectory}/sidechat-diagnostics.json`;
+        await io.writeUTF8(path, report, { flush: true });
+        await z.File.reveal(path);
+      },
+      copy: async () => {
+        const report = await diagnostics.exportReport(z.version);
+        if (z.Utilities?.Internal) z.Utilities.Internal.copyTextToClipboard(report);
+        else await z.getMainWindow().navigator.clipboard.writeText(report);
+      },
+      clear: async () => {
+        await diagnostics.clear();
+        if (io && logDirectory)
+          await io.writeUTF8(
+            `${logDirectory}/sidechat-diagnostics.json`,
+            await diagnostics.exportReport(z.version),
+            { flush: true }
+          );
+      }
+    });
+  };
+
   const makeStore = (): PaperChatStore => {
     const directory = z.DataDirectory?.dir;
     if (!io || !directory) throw new Error("无法读取 Zotero 数据目录。");
@@ -248,6 +297,7 @@ export function createPaperChats(deps: {
   let lastRecord: PaperRecord | null = null;
   let lastAttachment: PaperItem | null = null;
   const notes = createPaperNoteActions({
+    diagnostic: diagnostics.record,
     window: () => z.getMainWindow(),
     editors: () => z.Notes?._editorInstances ?? [],
     currentEditor: () => {
@@ -355,6 +405,7 @@ export function createPaperChats(deps: {
   }
 
   function report(record: PaperRecord | null, error: unknown): void {
+    diagnostics.record("chat.storage_failed");
     const detail = error instanceof Error ? error.message : String(error);
     z.debug(`Zotero AI Explain paper chats: ${detail}`);
     for (const panel of panels.values()) {
@@ -455,6 +506,11 @@ export function createPaperChats(deps: {
     if (store.isRemoving(chat)) throw new Error("正在删除这条对话，请稍候。");
     if (requests.has(chat.id)) return;
     if (!retry && !chat.draft.trim() && !chat.pendingImages?.length) return;
+    diagnostics.record("chat.start", {
+      retry: !!retry,
+      messageCount: chat.messages.length,
+      imageCount: chat.pendingImages?.length ?? 0
+    });
     const previousStatus = chat.status;
     const question = chat.messages.filter((m) => m.role === "user").at(-1);
     if (retry && !question) return;
@@ -707,10 +763,12 @@ export function createPaperChats(deps: {
         }
       }
       if (stopped()) {
+        diagnostics.record("chat.stopped");
         chat.status = "interrupted";
         chat.error = null;
       } else if (!assistant.content.trim()) throw new Error("模型没有返回内容，请重试。");
       else {
+        diagnostics.record("chat.done");
         assistant.complete = true;
         if (retry && question?.replacesRequestId) {
           for (const older of chat.messages.slice(chat.messages.lastIndexOf(question) + 1))
@@ -720,6 +778,11 @@ export function createPaperChats(deps: {
         chat.error = null;
       }
     } catch (err) {
+      diagnostics.record(stopped() ? "chat.stopped" : "chat.failed", {
+        httpStatus: Number(
+          /HTTP\s+(\d{3})/u.exec(err instanceof Error ? err.message : "")?.[1] ?? 0
+        )
+      });
       chat.status = stopped() ? "interrupted" : "error";
       chat.error = stopped() ? null : err instanceof Error ? err.message : String(err);
     } finally {
@@ -754,6 +817,7 @@ export function createPaperChats(deps: {
       return chat;
     };
     return {
+      openDiagnostics,
       openSettings: deps.openSettings
         ? () => {
             const selected = paperChatModel(active(record), paperModelScope(deps.settings?.()));
@@ -1251,6 +1315,7 @@ export function createPaperChats(deps: {
       draftTimers.clear();
       for (const panel of panels.values()) if (panel.record) await save(panel.record);
       await store.flush();
+      await diagnostics.flush();
       manager.unregisterSection(paneId);
       for (const panel of panels.values()) {
         panel.disposeLayout?.();

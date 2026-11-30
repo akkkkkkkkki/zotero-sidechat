@@ -1,3 +1,4 @@
+import type { DiagnosticRecord } from "./plugin-diagnostics.js";
 import { createNoteSourceLinks, type NoteSource } from "./paper-note-source-links.js";
 import { readPDFPosition, type PDFSelectionPosition } from "../selection/pdf-position.js";
 import type { PaperIdentity, PaperQuote } from "../conversation/paper-chat-store.js";
@@ -90,6 +91,7 @@ export function noteSnippetHTML(
 /** Bookmark live editors, not saved HTML offsets: insertion remains an undoable
  * editor transaction and never rewrites the whole note behind the editor. */
 export function createPaperNoteActions(deps: {
+  diagnostic?: DiagnosticRecord;
   window: () => Window;
   editors: () => PaperNoteEditor[];
   currentEditor?: () => PaperNoteEditor | null;
@@ -148,12 +150,24 @@ export function createPaperNoteActions(deps: {
     }
   };
   const valid = (paper: PaperIdentity, currentSelection = false): Target | null => {
+    const log = deps.diagnostic ?? (() => undefined);
     let target = currentSelection ? latestTarget : targets.get(key(paper));
     try {
       if (currentSelection) {
         const editor = deps.currentEditor?.();
         const core = editor && coreOf(editor);
         const selection = editor && documentOf(editor)?.getSelection();
+        log("note.editor_probe", {
+          hasActiveEditor: !!editor,
+          hasCore: !!core,
+          hasSelection: !!selection?.anchorNode,
+          selectionInside: !!(
+            core &&
+            selection?.anchorNode &&
+            core.view.dom.contains(selection.anchorNode)
+          ),
+          editorCount: deps.editors().length
+        });
         if (editor && core && selection?.anchorNode && core.view.dom.contains(selection.anchorNode))
           target = {
             editor,
@@ -162,19 +176,32 @@ export function createPaperNoteActions(deps: {
             position: core.view.state.selection.to
           };
       }
-      if (
-        !target ||
-        !deps.editors().includes(target.editor) ||
-        !deps.accepts(target.editor, paper) ||
-        target.editor._readOnly ||
-        target.editor._item?.deleted ||
-        target.editor._item?.isEditable?.() === false ||
-        coreOf(target.editor) !== target.core ||
-        target.core.readOnly ||
-        (!currentSelection && target.core.view.state.doc !== target.document) ||
-        !Number.isInteger(target.position)
-      )
+      const reject = (event: Parameters<DiagnosticRecord>[0]): null => {
+        log(event, { explicit: currentSelection, editorCount: deps.editors().length });
         return null;
+      };
+      if (!target) return reject("note.no_target");
+      if (!deps.editors().includes(target.editor)) return reject("note.unregistered");
+      if (!currentSelection && !deps.accepts(target.editor, paper))
+        return reject("note.wrong_paper");
+      if (
+        target.editor._readOnly ||
+        target.editor._item?.isEditable?.() === false ||
+        target.core.readOnly
+      )
+        return reject("note.readonly");
+      if (target.editor._item?.deleted) return reject("note.deleted");
+      if (coreOf(target.editor) !== target.core) return reject("note.core_changed");
+      if (!currentSelection && target.core.view.state.doc !== target.document)
+        return reject("note.document_changed");
+      if (!Number.isInteger(target.position)) return reject("note.invalid_position");
+      log("note.editor_probe", {
+        explicit: currentSelection,
+        samePaper: deps.accepts(target.editor, paper),
+        documentFocused: documentOf(target.editor)?.hasFocus() ?? false,
+        editorFocused: target.core.view.hasFocus(),
+        position: target.position
+      });
       if (currentSelection) {
         const position = target.core.view.state.selection.to;
         if (!Number.isInteger(position)) return null;
@@ -183,6 +210,7 @@ export function createPaperNoteActions(deps: {
       }
       return target;
     } catch {
+      log("note.selection_exception", { explicit: currentSelection });
       return null;
     }
   };
@@ -310,6 +338,7 @@ export function createPaperNoteActions(deps: {
       try {
         return run();
       } catch (error) {
+        deps.diagnostic?.("note.failed");
         throw new Error(`${name}失败：${String(error)}`);
       }
     };
@@ -326,16 +355,20 @@ export function createPaperNoteActions(deps: {
     operation("写入笔记", () => {
       target.core.insertHTML(target.position, html);
     });
-    if (target.core.view.state.doc === before)
+    if (target.core.view.state.doc === before) {
+      deps.diagnostic?.("note.no_change");
       throw new Error("笔记未接受内容，请确认插入位置可编辑。");
+    }
     target.document = target.core.view.state.doc;
     target.position = target.core.view.state.selection.to;
     try {
       target.editor.saveSync?.();
     } catch (error) {
+      deps.diagnostic?.("note.save_failed");
       show(`内容已插入，但保存未完成：${String(error)}。请保持笔记打开，勿重复插入。`, [], true);
       return true;
     }
+    deps.diagnostic?.("note.inserted");
     const inserted = target.document;
     const noteID = target.editor._item?.id;
     show("已插入笔记", [
@@ -373,6 +406,7 @@ export function createPaperNoteActions(deps: {
   };
   const add = (snippet: Snippet): void => {
     if (!snippet.text.trim()) return;
+    deps.diagnostic?.("note.request", { editorCount: deps.editors().length });
     try {
       scan();
       if (insert(snippet)) return;
@@ -392,6 +426,7 @@ export function createPaperNoteActions(deps: {
           label: "插入此处",
           action: "insert-note-here",
           run: () => {
+            deps.diagnostic?.("note.explicit");
             const value = pending;
             if (!value) return;
             try {
@@ -400,6 +435,7 @@ export function createPaperNoteActions(deps: {
               const label = notice?.firstElementChild;
               if (label) label.textContent = "请先在可编辑的笔记正文中点一下，再点「插入此处」。";
             } catch (error) {
+              deps.diagnostic?.("note.failed");
               const label = notice?.firstElementChild;
               if (label) label.textContent = error instanceof Error ? error.message : String(error);
             }

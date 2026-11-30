@@ -17,6 +17,7 @@ import { createPaperChatResize } from "./paper-chat-resize.js";
 
 export type PaperChatActions = {
   openSettings?: (() => void) | undefined;
+  openDiagnostics?: () => void;
   addImages?: (chatId: string, images: PaperImage[]) => Promise<void>;
   removeImage?: (id: string) => void;
   moveImage?: (chatId: string, imageId: string, targetId: string) => Promise<void>;
@@ -300,7 +301,7 @@ export function createPaperChatView(
   refreshModels.hidden = !options.modelControls;
   const more = element("details");
   more.className = "zotero-ai-paper-chat-more";
-  more.hidden = !options.modelControls && !actions.openSettings;
+  more.hidden = !options.modelControls && !actions.openSettings && !actions.openDiagnostics;
   const moreToggle = element("summary");
   moreToggle.textContent = "···";
   moreToggle.setAttribute("aria-label", "更多聊天选项");
@@ -308,6 +309,13 @@ export function createPaperChatView(
   const morePanel = element("div");
   morePanel.className = "zotero-ai-paper-chat-more-panel";
   morePanel.append(refreshModels, settingsButton);
+  if (actions.openDiagnostics)
+    morePanel.append(
+      button("诊断日志", "open-diagnostics", () => {
+        more.open = false;
+        actions.openDiagnostics?.();
+      })
+    );
   more.append(moreToggle, morePanel);
   const closeMore = (event: Event): void => {
     if (!more.contains(event.target as Node)) more.open = false;
@@ -697,7 +705,7 @@ export function createPaperChatView(
       Object.assign(options, next);
       paintModels();
       modelRow.hidden = refreshModels.hidden = !next.modelControls;
-      more.hidden = !next.modelControls && !actions.openSettings;
+      more.hidden = !next.modelControls && !actions.openSettings && !actions.openDiagnostics;
       if (next.modelControls) void loadModels();
     },
     update(record: PaperRecord, contextStatus = "", saveError = "", progress?: PaperChatProgress) {
